@@ -1,0 +1,12 @@
+# Zugangsdaten niemals hochladen
+marktforschung/schluessel.json
+.env
+
+# Lokale Ergebnisse
+marktforschung/ergebnisse/
+__pycache__/
+*.pyc
+~$*.xlsx
+
+# Lokale Claude-Einstellungen
+.claude/

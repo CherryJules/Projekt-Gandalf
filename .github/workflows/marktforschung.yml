@@ -1,0 +1,91 @@
+name: Marktforschung
+
+on:
+  workflow_dispatch:
+    inputs:
+      modus:
+        description: "Was soll untersucht werden?"
+        type: choice
+        options: [etsy, modelle]
+        default: etsy
+      begriffe:
+        description: "Suchbegriffe, mit Komma getrennt (für Modelle am besten englisch)"
+        type: string
+        default: "schlüsselanhänger personalisiert, namensschild tür"
+      anzahl:
+        description: "Wie viele Treffer pro Begriff (Etsy bis 300, Modelle bis 100)"
+        type: string
+        default: "100"
+      land:
+        description: "Nur Etsy: nur Shops aus diesem Land, z. B. Germany (leer = weltweit)"
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: marktforschung
+  cancel-in-progress: false
+
+jobs:
+  suchen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Pakete installieren
+        run: pip install requests openpyxl
+
+      - name: Marktforschung ausführen
+        env:
+          ETSY_KEYSTRING: ${{ secrets.ETSY_KEYSTRING }}
+          ETSY_SHARED_SECRET: ${{ secrets.ETSY_SHARED_SECRET }}
+          THINGIVERSE_TOKEN: ${{ secrets.THINGIVERSE_TOKEN }}
+          MODUS: ${{ inputs.modus }}
+          BEGRIFFE: ${{ inputs.begriffe }}
+          ANZAHL: ${{ inputs.anzahl }}
+          LAND: ${{ inputs.land }}
+        run: |
+          set -euo pipefail
+          IFS=',' read -ra ROH <<< "$BEGRIFFE"
+          TERMS=()
+          for t in "${ROH[@]}"; do
+            t="${t#"${t%%[![:space:]]*}"}"; t="${t%"${t##*[![:space:]]}"}"
+            [ -n "$t" ] && TERMS+=("$t")
+          done
+          if [ ${#TERMS[@]} -eq 0 ]; then echo "Bitte mindestens einen Suchbegriff angeben."; exit 1; fi
+          if ! [[ "$ANZAHL" =~ ^[0-9]+$ ]]; then echo "Anzahl muss eine Zahl sein."; exit 1; fi
+          EXTRA=()
+          if [ "$MODUS" = "etsy" ] && [ -n "$LAND" ]; then EXTRA+=(--land "$LAND"); fi
+          python marktforschung/marktforschung.py "$MODUS" "${TERMS[@]}" --anzahl "$ANZAHL" --json data "${EXTRA[@]}"
+
+      - name: Excel-Datei zum Herunterladen bereitstellen
+        uses: actions/upload-artifact@v4
+        with:
+          name: marktforschung-${{ inputs.modus }}
+          path: marktforschung/ergebnisse/*.xlsx
+          retention-days: 30
+
+      - name: Ergebnisse für die App speichern
+        env:
+          MODUS: ${{ inputs.modus }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then echo "Keine neuen Daten."; exit 0; fi
+          git commit -m "Marktforschung ($MODUS) aktualisiert"
+          git push
+
+  veroeffentlichen:
+    needs: suchen
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml

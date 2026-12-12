@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Druckwerk – 3D-Druck-Business</title>
+  <meta name="theme-color" content="#1f2a24">
+  <meta name="description" content="Kalkulation, Verkäufe und Marktforschung für den Verkauf von 3D-Drucken.">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="app.css?v=2">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <img src="icons/icon.svg" alt="" width="28" height="28">
+      <span>Druckwerk</span>
+    </div>
+    <nav class="tabs" id="tabs" aria-label="Bereiche">
+      <button data-tab="kalkulator" class="active">Kalkulator</button>
+      <button data-tab="produkte">Produkte</button>
+      <button data-tab="verkaeufe">Verkäufe</button>
+      <button data-tab="markt">Markt</button>
+      <button data-tab="anleitung">Anleitung</button>
+      <button data-tab="einstellungen">Einstellungen</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- ============ KALKULATOR ============ -->
+    <section id="kalkulator" class="tab active">
+      <h1>Was kostet mich ein Teil – und was bleibt übrig?</h1>
+      <p class="lead">Gramm, Abfall und Druckzeit zeigt Bambu Studio nach dem Slicen an.</p>
+      <div class="split">
+        <form id="calc-form" class="card" autocomplete="off">
+          <input type="hidden" name="id">
+          <label class="wide">Produkt
+            <input name="name" placeholder="z. B. Schlüsselanhänger mit Namen" required>
+          </label>
+          <label>Plattform <select name="plattform" class="plattform-select"></select></label>
+          <label>Verkaufspreis (€) <input name="preis" type="number" step="0.01" min="0" inputmode="decimal"></label>
+          <label>Filament (g) <input name="gramm" type="number" step="0.1" min="0" inputmode="decimal"></label>
+          <label>Abfall / Purge (g) <input name="purge" type="number" step="0.1" min="0" inputmode="decimal"></label>
+          <label>Druckzeit (h) <input name="stunden" type="number" step="0.05" min="0" inputmode="decimal"></label>
+          <label>Arbeitszeit (min) <input name="arbeit" type="number" step="1" min="0" inputmode="numeric"></label>
+          <label>Verpackung (€) <input name="verpackung" type="number" step="0.01" min="0" inputmode="decimal"></label>
+          <label>Eigener Versand (€) <input name="versand" type="number" step="0.01" min="0" inputmode="decimal"></label>
+          <p class="hint wide">Abfall: in Bambu Studio „Flushed“. Eigener Versand: nur, wenn du den Versand selbst zahlst.</p>
+          <div class="actions wide">
+            <button type="submit" class="primary" id="save-product">Als Produkt speichern</button>
+            <button type="button" id="reset-calc">Neu</button>
+          </div>
+        </form>
+
+        <div class="card result" id="calc-result" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- ============ PRODUKTE ============ -->
+    <section id="produkte" class="tab">
+      <h1>Deine Produkte</h1>
+      <p class="lead">Gespeicherte Kalkulationen. Antippen zum Bearbeiten.</p>
+      <div id="product-list" class="list"></div>
+    </section>
+
+    <!-- ============ VERKÄUFE ============ -->
+    <section id="verkaeufe" class="tab">
+      <h1>Verkäufe</h1>
+      <div class="stats" id="sales-stats"></div>
+      <div id="sales-warnings"></div>
+      <form id="sale-form" class="card grid-form" autocomplete="off">
+        <label>Datum <input name="datum" type="date" required></label>
+        <label class="wide">Produkt <input name="produkt" list="product-names" required></label>
+        <datalist id="product-names"></datalist>
+        <label>Plattform <select name="plattform" class="plattform-select"></select></label>
+        <label>Menge <input name="menge" type="number" min="1" step="1" value="1" required></label>
+        <label>Preis pro Stück (€) <input name="preis" type="number" min="0" step="0.01" required inputmode="decimal"></label>
+        <label>Selbstkosten pro Stück (€) <input name="kosten" type="number" min="0" step="0.01" inputmode="decimal"></label>
+        <p class="hint wide">Selbstkosten werden aus deinen Produkten übernommen, wenn der Name passt.</p>
+        <div class="actions wide"><button type="submit" class="primary">Verkauf eintragen</button></div>
+      </form>
+      <div class="table-wrap">
+        <table id="sales-table">
+          <thead><tr><th>Datum</th><th>Produkt</th><th>Plattform</th><th class="num">Menge</th><th class="num">Umsatz</th><th class="num">Gewinn</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="actions"><button id="export-csv">Als CSV exportieren</button></div>
+    </section>
+
+    <!-- ============ MARKT ============ -->
+    <section id="markt" class="tab">
+      <h1>Marktforschung</h1>
+      <div class="card run-card">
+        <p>Neue Daten holst du auf GitHub: <strong>Actions → Marktforschung → Run workflow</strong>. Dort trägst du die Suchbegriffe ein. Nach 1–3 Minuten erscheinen die Ergebnisse hier.</p>
+        <a id="run-link" class="button primary" target="_blank" rel="noopener">Marktforschung auf GitHub starten</a>
+      </div>
+
+      <h2>Etsy: Preise &amp; Konkurrenz</h2>
+      <p class="muted" id="etsy-updated"></p>
+      <div id="etsy-results" class="list"></div>
+
+      <h2>Druckmodelle mit Verkaufslizenz</h2>
+      <p class="muted" id="modelle-updated"></p>
+      <div class="filters">
+        <input id="modell-suche" type="search" placeholder="Filtern …">
+        <select id="modell-filter">
+          <option value="erlaubt">Verkauf erlaubt</option>
+          <option value="alle">Alle</option>
+        </select>
+      </div>
+      <div class="table-wrap">
+        <table id="modelle-table">
+          <thead><tr><th>Modell</th><th>Verkauf?</th><th>Lizenz</th><th class="num">Likes</th><th>Designer</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="hint">Vorauswahl, keine Rechtsberatung: Lizenz vor dem Verkauf immer auf der Modellseite prüfen. Bei „CC BY“ den Designer in der Beschreibung nennen.</p>
+    </section>
+
+    <!-- ============ ANLEITUNG ============ -->
+    <section id="anleitung" class="tab prose">
+      <h1>Dein erster zweifarbiger Namens-Schlüsselanhänger</h1>
+      <p class="lead">Bambu Lab A1 + AMS Lite · Tinkercad · Bambu Studio. Beim ersten Mal ca. 30–45 Minuten.</p>
+
+      <details open>
+        <summary>1. Design in Tinkercad</summary>
+        <ol>
+          <li>Kostenlos auf <a href="https://www.tinkercad.com" target="_blank" rel="noopener">tinkercad.com</a> registrieren → <b>Erstellen → 3D-Design</b>.</li>
+          <li><b>Grundplatte:</b> Einen <b>Quader</b> auf die Arbeitsebene ziehen, <b>60 × 20 × 3 mm</b>, Radius ca. 3 für runde Ecken.</li>
+          <li><b>Loch:</b> Einen <b>Zylinder</b> mit 5 × 5 mm und 10 mm Höhe auf <b>„Bohrung“</b> stellen, ca. 3 mm vom Rand platzieren. Platte und Zylinder markieren und mit <b>Strg + G</b> gruppieren.</li>
+          <li><b>Text:</b> Die Form <b>„Text“</b> auf die Ebene ziehen, Namen eingeben, eine dicke Schrift wählen, <b>1 mm hoch</b>. Mit dem schwarzen Kegel auf <b>3 mm</b> anheben und zur Platte ausrichten.</li>
+          <li>⚠️ Text und Platte <b>nicht</b> gruppieren, weil sie zwei Farben bekommen sollen.</li>
+          <li><b>Export:</b> Nur die Platte markieren → Exportieren → „Ausgewählte Formen“ → STL. Danach dasselbe mit dem Text.</li>
+        </ol>
+        <p class="hint">Faustregeln: Buchstaben mindestens 0,8 mm dick, Text 1 mm hoch, Länge 50–70 mm.<br>
+        Noch einfacher: In Bambu Studio Rechtsklick auf die Platte → <b>Teil hinzufügen → Text</b>.</p>
+      </details>
+
+      <details>
+        <summary>2. Slicen in Bambu Studio</summary>
+        <ol>
+          <li>Beide STL-Dateien <b>gleichzeitig</b> hineinziehen und die Frage „ein Objekt mit mehreren Teilen?“ mit <b>Ja</b> beantworten.</li>
+          <li>Drucker <b>A1</b>, Platte z. B. Textured PEI. Die Filament-Slots mit dem AMS Lite synchronisieren.</li>
+          <li>In der Objektliste die Farben zuweisen: <b>Platte = Filament 1</b>, <b>Text = Filament 2</b>.</li>
+          <li>Profil <b>0,20 mm Standard</b>, Infill 15 %, ohne Stützen.</li>
+          <li><b>Slicen</b>, dann Gramm, „Flushed“ und Druckzeit ablesen und im <a href="#kalkulator" data-goto="kalkulator">Kalkulator</a> eintragen.</li>
+        </ol>
+        <p class="hint">Spartipp: 5–10 Anhänger gleichzeitig drucken. Der Abfall durch den Farbwechsel fällt pro Schicht an, nicht pro Teil, und verteilt sich so auf alle Anhänger.</p>
+      </details>
+
+      <details>
+        <summary>3. Fertigstellen &amp; verkaufen</summary>
+        <ul>
+          <li>Schlüsselringe (25 mm) im 100er-Pack kosten ca. 5–8 €.</li>
+          <li>Fotos: Tageslicht, heller Hintergrund. Ein Foto einzeln, eins am Schlüsselbund, eins mit allen Farbvarianten.</li>
+          <li>Herstellerangaben (Name und Adresse) auf ein Kärtchen oder die Verpackung, das verlangt die Produktsicherheitsverordnung (GPSR).</li>
+          <li>Nicht als Spielzeug für Kleinkinder anbieten, und keine Logos, Marken oder Figuren drucken.</li>
+          <li>Gewerbe anmelden, sobald du regelmäßig verkaufst.</li>
+        </ul>
+        <div class="card quote">
+          <b>Personalisierter Schlüsselanhänger mit Wunschnamen – 3D-gedruckt</b><br>
+          Schlüsselanhänger mit deinem Wunschnamen, zweifarbig im 3D-Druck gefertigt. Perfekt als Geschenk zu Weihnachten, zum Geburtstag oder als Taschenanhänger.<br>
+          ✔ Wunschtext bis ca. 10 Zeichen ✔ Farben frei wählbar ✔ ca. 6 × 2 cm inkl. Ring ✔ 3 Stück für X €<br>
+          Versand oder Abholung möglich. Schreib mir einfach Name und Wunschfarben!
+          <button type="button" class="copy" data-copy-parent>Text kopieren</button>
+        </div>
+      </details>
+
+      <details>
+        <summary>4. Nächste Übungsprojekte</summary>
+        <ul>
+          <li>Türschild mit Namen (150 × 50 × 4 mm)</li>
+          <li>Geschenk- und Weihnachtsbaum-Anhänger</li>
+          <li>Kühlschrankmagnet: eine 2 mm tiefe Bohrung für einen Rundmagneten</li>
+          <li>Lesezeichen mit Schriftzug</li>
+        </ul>
+      </details>
+    </section>
+
+    <!-- ============ EINSTELLUNGEN ============ -->
+    <section id="einstellungen" class="tab">
+      <h1>Einstellungen</h1>
+      <form id="settings-form" class="card grid-form">
+        <label>Filamentpreis (€ / kg) <input name="filament" type="number" step="0.01" min="0"></label>
+        <label>Strompreis (€ / kWh) <input name="strom" type="number" step="0.01" min="0"></label>
+        <label>Drucker-Leistung (Watt) <input name="watt" type="number" step="1" min="0"></label>
+        <label>Verschleiß (€ / Druckstunde) <input name="verschleiss" type="number" step="0.01" min="0"></label>
+        <label>Wunsch-Faktor auf Selbstkosten <input name="faktor" type="number" step="0.1" min="1"></label>
+        <label>Wunsch-Stundenlohn (€) <input name="lohn" type="number" step="0.5" min="0"></label>
+      </form>
+
+      <h2>Plattformgebühren</h2>
+      <div class="table-wrap">
+        <table id="fee-table">
+          <thead><tr><th>Plattform</th><th class="num">% vom Preis</th><th class="num">Fix (€)</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="hint">Schätzwerte (Stand Dezember 2026), bitte mit den aktuellen Gebühren von Etsy und eBay abgleichen. Gerechnet wird mit Kleinunternehmerregelung, also ohne Umsatzsteuer.</p>
+
+      <h2>Deine Daten</h2>
+      <p>Produkte, Verkäufe und Einstellungen werden <b>nur in diesem Browser</b> gespeichert, nicht auf GitHub. Mach ab und zu eine Sicherung, besonders bevor du das Gerät wechselst.</p>
+      <div class="actions">
+        <button id="backup">Sicherung herunterladen</button>
+        <label class="button">Sicherung laden <input type="file" id="restore" accept="application/json" hidden></label>
+        <a class="button" href="Kalkulation_3D-Druck.xlsx" download>Excel-Version</a>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" role="status"></div>
+  <script src="app.js?v=2"></script>
+</body>
+</html>

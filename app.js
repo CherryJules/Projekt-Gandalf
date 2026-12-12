@@ -1,0 +1,427 @@
+"use strict";
+
+/* ================= Speicher ================= */
+const store = {
+  get(key, fallback) {
+    try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; }
+    catch { return fallback; }
+  },
+  set(key, value) { localStorage.setItem(key, JSON.stringify(value)); },
+};
+
+const DEFAULT_SETTINGS = {
+  filament: 20, strom: 0.35, watt: 100, verschleiss: 0.10, faktor: 3, lohn: 15,
+  plattformen: [
+    { name: "Etsy", pct: 10.5, fix: 0.49 },
+    { name: "eBay", pct: 11, fix: 0.35 },
+    { name: "Kleinanzeigen", pct: 0, fix: 0 },
+    { name: "Direktverkauf", pct: 0, fix: 0 },
+  ],
+};
+const EXAMPLE_PRODUCTS = [
+  { id: "bsp1", name: "Schlüsselanhänger mit Namen (2-farbig)", plattform: "Kleinanzeigen", preis: 6, gramm: 8, purge: 3, stunden: 0.5, arbeit: 5, verpackung: 0.3, versand: 0 },
+  { id: "bsp2", name: "Türschild mit Namen (2-farbig)", plattform: "Etsy", preis: 19.9, gramm: 45, purge: 8, stunden: 2.5, arbeit: 10, verpackung: 1, versand: 0 },
+];
+
+let settings = { ...DEFAULT_SETTINGS, ...store.get("settings", {}) };
+let products = store.get("products", null) ?? EXAMPLE_PRODUCTS;
+let sales = store.get("sales", []);
+
+const save = () => {
+  store.set("settings", settings);
+  store.set("products", products);
+  store.set("sales", sales);
+};
+
+/* ================= Helfer ================= */
+const $ = (s, root = document) => root.querySelector(s);
+const $$ = (s, root = document) => [...root.querySelectorAll(s)];
+const num = v => { const n = parseFloat(String(v ?? "").replace(",", ".")); return Number.isFinite(n) ? n : 0; };
+const eur = v => Number.isFinite(v) ? v.toLocaleString("de-DE", { style: "currency", currency: "EUR" }) : "–";
+const pct = v => Number.isFinite(v) ? (v * 100).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " %" : "–";
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const safeUrl = u => /^https:\/\//i.test(String(u ?? "")) ? esc(u) : "#";
+const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+function toast(text) {
+  const t = $("#toast");
+  t.textContent = text;
+  t.classList.add("show");
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.remove("show"), 2200);
+}
+
+function platform(name) {
+  return settings.plattformen.find(p => p.name === name) ?? { name, pct: 0, fix: 0 };
+}
+
+/* ================= Rechnung (wie in der Excel-Datei) ================= */
+function calculate(p) {
+  const s = settings;
+  const pl = platform(p.plattform);
+  const rate = num(pl.pct) / 100, fix = num(pl.fix);
+  const material = (num(p.gramm) + num(p.purge)) / 1000 * num(s.filament);
+  const strom = num(p.stunden) * num(s.watt) / 1000 * num(s.strom);
+  const verschleiss = num(p.stunden) * num(s.verschleiss);
+  const selbst = material + strom + verschleiss + num(p.verpackung) + num(p.versand);
+  const preis = num(p.preis);
+  const gebuehren = preis > 0 ? preis * rate + fix : 0;
+  const gewinn = preis > 0 ? preis - selbst - gebuehren : NaN;
+  const marge = preis > 0 ? gewinn / preis : NaN;
+  const proStunde = preis > 0 && num(p.arbeit) > 0 ? gewinn / (num(p.arbeit) / 60) : NaN;
+  const empfohlen = rate < 1 ? (selbst * num(s.faktor) + fix) / (1 - rate) : NaN;
+  const mindest = rate < 1 ? (selbst + num(p.arbeit) / 60 * num(s.lohn) + fix) / (1 - rate) : NaN;
+  return { material, strom, verschleiss, selbst, gebuehren, gewinn, marge, proStunde, empfohlen, mindest, preis };
+}
+
+/* ================= Navigation ================= */
+function showTab(name) {
+  $$(".tab").forEach(t => t.classList.toggle("active", t.id === name));
+  $$("#tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+  if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+  window.scrollTo({ top: 0 });
+}
+window.addEventListener("hashchange", () => {
+  const t = location.hash.slice(1);
+  if (document.getElementById(t)?.classList.contains("tab")) showTab(t);
+});
+$("#tabs").addEventListener("click", e => {
+  const b = e.target.closest("button[data-tab]");
+  if (b) showTab(b.dataset.tab);
+});
+document.addEventListener("click", e => {
+  const a = e.target.closest("[data-goto]");
+  if (a) { e.preventDefault(); showTab(a.dataset.goto); }
+});
+
+function fillPlatformSelects() {
+  $$(".plattform-select").forEach(sel => {
+    const current = sel.value;
+    sel.innerHTML = settings.plattformen.map(p => `<option>${esc(p.name)}</option>`).join("");
+    if (current && settings.plattformen.some(p => p.name === current)) sel.value = current;
+  });
+}
+
+/* ================= Kalkulator ================= */
+const calcForm = $("#calc-form");
+const FIELDS = ["id", "name", "plattform", "preis", "gramm", "purge", "stunden", "arbeit", "verpackung", "versand"];
+
+function readCalc() {
+  const o = {};
+  FIELDS.forEach(f => { o[f] = calcForm.elements[f].value; });
+  return o;
+}
+function writeCalc(p) {
+  FIELDS.forEach(f => { calcForm.elements[f].value = p?.[f] ?? ""; });
+  if (!p?.plattform) calcForm.elements.plattform.selectedIndex = 0;
+  $("#save-product").textContent = p?.id ? "Änderungen speichern" : "Als Produkt speichern";
+  renderResult();
+}
+
+function renderResult() {
+  const p = readCalc();
+  const r = calculate(p);
+  const box = $("#calc-result");
+  const hasPrice = r.preis > 0;
+  const cls = v => (v >= 0 ? "pos" : "neg");
+  let tip = "";
+  if (r.selbst > 0) {
+    if (!hasPrice) tip = `Trag einen Verkaufspreis ein. Mein Vorschlag: <b>${eur(r.empfohlen)}</b>.`;
+    else if (r.preis < r.mindest) tip = `Unter <b>${eur(r.mindest)}</b> deckst du deinen Wunsch-Stundenlohn nicht. Überleg, ob du den Preis erhöhst oder mehrere Teile auf einmal druckst.`;
+    else if (r.preis < r.empfohlen) tip = `Solide. Mit dem Wunsch-Faktor ×${num(settings.faktor)} wären es <b>${eur(r.empfohlen)}</b>.`;
+    else tip = `Guter Preis: Selbstkosten, Gebühren und Arbeitszeit sind gedeckt.`;
+  }
+  box.innerHTML = `
+    <div class="big">
+      <span class="muted">Gewinn pro Stück</span>
+      <span class="value ${hasPrice ? cls(r.gewinn) : ""}">${hasPrice ? eur(r.gewinn) : "–"}</span>
+    </div>
+    <dl>
+      <dt>Material</dt><dd>${eur(r.material)}</dd>
+      <dt>Strom</dt><dd>${eur(r.strom)}</dd>
+      <dt>Verschleiß</dt><dd>${eur(r.verschleiss)}</dd>
+      <dt>Verpackung + Versand</dt><dd>${eur(num(p.verpackung) + num(p.versand))}</dd>
+      <hr>
+      <dt><b>Selbstkosten</b></dt><dd><b>${eur(r.selbst)}</b></dd>
+      <dt>Gebühren (${esc(p.plattform || "–")})</dt><dd>${eur(r.gebuehren)}</dd>
+      <dt>Marge</dt><dd>${pct(r.marge)}</dd>
+      <dt>Gewinn pro Arbeitsstunde</dt><dd>${eur(r.proStunde)}</dd>
+      <hr>
+      <dt>Empfohlener Preis</dt><dd>${eur(r.empfohlen)}</dd>
+      <dt>Mindestpreis inkl. Lohn</dt><dd>${eur(r.mindest)}</dd>
+    </dl>
+    ${tip ? `<div class="tip">${tip}</div>` : ""}`;
+}
+
+calcForm.addEventListener("input", renderResult);
+calcForm.addEventListener("submit", e => {
+  e.preventDefault();
+  const p = readCalc();
+  ["preis", "gramm", "purge", "stunden", "arbeit", "verpackung", "versand"].forEach(f => { p[f] = num(p[f]); });
+  if (p.id) {
+    products = products.map(x => (x.id === p.id ? p : x));
+    toast("Produkt aktualisiert");
+  } else {
+    p.id = uid();
+    products.push(p);
+    toast("Produkt gespeichert");
+  }
+  save();
+  writeCalc(p);
+  renderProducts();
+});
+$("#reset-calc").addEventListener("click", () => writeCalc(null));
+
+/* ================= Produkte ================= */
+function renderProducts() {
+  const list = $("#product-list");
+  $("#product-names").innerHTML = products.map(p => `<option value="${esc(p.name)}">`).join("");
+  if (!products.length) {
+    list.innerHTML = `<div class="empty">Noch keine Produkte. Rechne eins im Kalkulator durch und speichere es.</div>`;
+    return;
+  }
+  list.innerHTML = products.map(p => {
+    const r = calculate(p);
+    return `<div class="item" data-id="${esc(p.id)}" role="button" tabindex="0">
+      <span class="title">${esc(p.name)}</span>
+      <span class="figure"><b class="${r.gewinn >= 0 ? "pos" : "neg"}">${eur(r.gewinn)}</b><br><span class="muted">Gewinn</span></span>
+      <span class="meta">${esc(p.plattform)} · ${eur(r.preis)} · Selbstkosten ${eur(r.selbst)} · Marge ${pct(r.marge)}
+        · <button class="icon-btn danger" data-delete="${esc(p.id)}" title="Löschen">Löschen</button></span>
+    </div>`;
+  }).join("");
+}
+$("#product-list").addEventListener("click", e => {
+  const del = e.target.closest("[data-delete]");
+  if (del) {
+    e.stopPropagation();
+    const p = products.find(x => x.id === del.dataset.delete);
+    if (p && confirm(`„${p.name}“ löschen?`)) {
+      products = products.filter(x => x.id !== p.id);
+      save(); renderProducts(); toast("Gelöscht");
+    }
+    return;
+  }
+  const item = e.target.closest(".item");
+  if (item) {
+    writeCalc(products.find(x => x.id === item.dataset.id));
+    showTab("kalkulator");
+  }
+});
+$("#product-list").addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.classList.contains("item")) e.target.click();
+});
+
+/* ================= Verkäufe ================= */
+const saleForm = $("#sale-form");
+
+function saleNumbers(s) {
+  const pl = platform(s.plattform);
+  const umsatz = num(s.menge) * num(s.preis);
+  const gebuehren = umsatz > 0 ? umsatz * num(pl.pct) / 100 + num(pl.fix) : 0;
+  const gewinn = umsatz - num(s.menge) * num(s.kosten) - gebuehren;
+  return { umsatz, gebuehren, gewinn };
+}
+
+function renderSales() {
+  const year = new Date().getFullYear();
+  let umsatz = 0, gewinn = 0, stueck = 0, umsatzJahr = 0, anzahlJahr = 0;
+  const sorted = [...sales].sort((a, b) => (b.datum || "").localeCompare(a.datum || ""));
+  const rows = sorted.map(s => {
+    const n = saleNumbers(s);
+    umsatz += n.umsatz; gewinn += n.gewinn; stueck += num(s.menge);
+    if ((s.datum || "").startsWith(String(year))) { umsatzJahr += n.umsatz; anzahlJahr += 1; }
+    const d = s.datum ? new Date(s.datum + "T00:00").toLocaleDateString("de-DE") : "";
+    return `<tr><td>${d}</td><td>${esc(s.produkt)}</td><td>${esc(s.plattform)}</td>
+      <td class="num">${num(s.menge)}</td><td class="num">${eur(n.umsatz)}</td>
+      <td class="num ${n.gewinn >= 0 ? "pos" : "neg"}">${eur(n.gewinn)}</td>
+      <td><button class="icon-btn" data-sale-delete="${esc(s.id)}" title="Löschen">✕</button></td></tr>`;
+  });
+  $("#sales-table tbody").innerHTML = rows.join("") ||
+    `<tr><td colspan="7" class="muted" style="text-align:center;padding:1.2rem">Noch keine Verkäufe eingetragen.</td></tr>`;
+  $("#sales-stats").innerHTML = [
+    ["Umsatz gesamt", eur(umsatz)], ["Gewinn gesamt", eur(gewinn)],
+    ["Verkaufte Stück", stueck.toLocaleString("de-DE")], [`Umsatz ${year}`, eur(umsatzJahr)],
+  ].map(([l, v]) => `<div class="stat"><div class="label">${l}</div><div class="value">${v}</div></div>`).join("");
+
+  const warnings = [];
+  if (anzahlJahr >= 25 || umsatzJahr >= 1700)
+    warnings.push(`Achtung: Ab <b>30 Verkäufen oder 2.000 € Umsatz pro Jahr und Plattform</b> melden Etsy, eBay &amp; Co. deine Verkäufe ans Finanzamt (DAC7). Spätestens jetzt brauchst du ein Gewerbe.`);
+  if (umsatzJahr >= 20000)
+    warnings.push(`Du näherst dich der Grenze der Kleinunternehmerregelung (25.000 € Vorjahresumsatz). Sprich mit einer Steuerberatung.`);
+  $("#sales-warnings").innerHTML = warnings.map(w => `<div class="warn">${w}</div>`).join("");
+}
+
+saleForm.elements.produkt.addEventListener("input", () => {
+  const p = products.find(x => x.name === saleForm.elements.produkt.value);
+  if (p) {
+    saleForm.elements.kosten.value = calculate(p).selbst.toFixed(2);
+    if (!saleForm.elements.preis.value) saleForm.elements.preis.value = num(p.preis) || "";
+    saleForm.elements.plattform.value = p.plattform;
+  }
+});
+saleForm.addEventListener("submit", e => {
+  e.preventDefault();
+  const f = saleForm.elements;
+  sales.push({
+    id: uid(), datum: f.datum.value, produkt: f.produkt.value.trim(), plattform: f.plattform.value,
+    menge: num(f.menge.value) || 1, preis: num(f.preis.value), kosten: num(f.kosten.value),
+  });
+  save(); renderSales();
+  f.produkt.value = ""; f.preis.value = ""; f.kosten.value = ""; f.menge.value = 1;
+  toast("Verkauf eingetragen");
+});
+$("#sales-table").addEventListener("click", e => {
+  const b = e.target.closest("[data-sale-delete]");
+  if (b && confirm("Diesen Verkauf löschen?")) {
+    sales = sales.filter(s => s.id !== b.dataset.saleDelete);
+    save(); renderSales();
+  }
+});
+$("#export-csv").addEventListener("click", () => {
+  const head = ["Datum", "Produkt", "Plattform", "Menge", "Preis pro Stück", "Selbstkosten pro Stück", "Gebühren", "Umsatz", "Gewinn"];
+  const q = v => `"${String(v).replace(/"/g, '""')}"`;
+  const dec = v => num(v).toFixed(2).replace(".", ",");
+  const lines = sales.map(s => {
+    const n = saleNumbers(s);
+    return [s.datum, s.produkt, s.plattform, s.menge, dec(s.preis), dec(s.kosten), dec(n.gebuehren), dec(n.umsatz), dec(n.gewinn)].map(q).join(";");
+  });
+  download("verkaeufe.csv", "﻿" + [head.map(q).join(";"), ...lines].join("\r\n"), "text/csv");
+});
+
+function download(name, content, type) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const a = Object.assign(document.createElement("a"), { href: url, download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/* ================= Einstellungen ================= */
+const settingsForm = $("#settings-form");
+function renderSettings() {
+  ["filament", "strom", "watt", "verschleiss", "faktor", "lohn"].forEach(k => { settingsForm.elements[k].value = settings[k]; });
+  $("#fee-table tbody").innerHTML = settings.plattformen.map((p, i) => `<tr>
+    <td>${esc(p.name)}</td>
+    <td class="num"><input type="number" step="0.1" min="0" max="99" data-fee="${i}" data-key="pct" value="${p.pct}"></td>
+    <td class="num"><input type="number" step="0.01" min="0" data-fee="${i}" data-key="fix" value="${p.fix}"></td></tr>`).join("");
+}
+settingsForm.addEventListener("input", e => {
+  if (e.target.name) { settings[e.target.name] = num(e.target.value); save(); refreshAll(); }
+});
+$("#fee-table").addEventListener("input", e => {
+  const i = e.target.dataset.fee;
+  if (i !== undefined) { settings.plattformen[i][e.target.dataset.key] = num(e.target.value); save(); refreshAll(false); }
+});
+$("#backup").addEventListener("click", () => {
+  const data = { app: "druckwerk", version: 1, erstellt: new Date().toISOString(), settings, products, sales };
+  download(`druckwerk-sicherung-${today()}.json`, JSON.stringify(data, null, 2), "application/json");
+});
+$("#restore").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    if (data.app !== "druckwerk") throw new Error("Keine Druckwerk-Sicherung");
+    if (!confirm("Aktuelle Daten durch die Sicherung ersetzen?")) return;
+    settings = { ...DEFAULT_SETTINGS, ...data.settings };
+    products = Array.isArray(data.products) ? data.products : [];
+    sales = Array.isArray(data.sales) ? data.sales : [];
+    save(); refreshAll(); toast("Sicherung geladen");
+  } catch (err) {
+    alert("Die Datei konnte nicht geladen werden: " + err.message);
+  } finally { e.target.value = ""; }
+});
+
+/* ================= Marktforschung ================= */
+function repoInfo() {
+  const host = location.hostname;
+  if (!host.endsWith(".github.io")) return null;
+  const owner = host.split(".")[0];
+  const repo = location.pathname.split("/").filter(Boolean)[0] || `${owner}.github.io`;
+  return { owner, repo };
+}
+const BADGE = { "ja": ["ja", "ja"], "eingeschränkt": ["eingeschraenkt", "eingeschränkt"], "nein": ["nein", "nein"], "prüfen": ["pruefen", "prüfen"] };
+const badge = v => { const [c, t] = BADGE[v] || BADGE["prüfen"]; return `<span class="badge ${c}">${t}</span>`; };
+const stamp = iso => iso ? "Stand: " + new Date(iso).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" }) : "";
+
+async function loadJSON(path) {
+  try {
+    const r = await fetch(path, { cache: "no-store" });
+    return r.ok ? await r.json() : null;
+  } catch { return null; }
+}
+
+let modelle = [];
+async function renderMarket() {
+  const info = repoInfo();
+  const link = $("#run-link");
+  if (info) link.href = `https://github.com/${info.owner}/${info.repo}/actions/workflows/marktforschung.yml`;
+  else { link.href = "https://github.com/CherryJules/Projekt-Gandalf/actions/workflows/marktforschung.yml"; }
+
+  const etsy = await loadJSON("data/etsy.json");
+  $("#etsy-updated").textContent = stamp(etsy?.aktualisiert);
+  const begriffe = etsy?.begriffe ?? [];
+  $("#etsy-results").innerHTML = begriffe.length ? begriffe.map(b => `
+    <div class="card market">
+      <div class="head"><b>„${esc(b.begriff)}“</b>
+        <span class="muted">${num(b.gesamt).toLocaleString("de-DE")} Angebote · ${stamp(b.abgefragt)}</span></div>
+      <div class="prices">
+        <div><span>Min</span>${eur(num(b.preis_min) || NaN)}</div>
+        <div><span>Median</span><b>${eur(num(b.preis_median) || NaN)}</b></div>
+        <div><span>Durchschnitt</span>${eur(num(b.preis_mittel) || NaN)}</div>
+        <div><span>Max</span>${eur(num(b.preis_max) || NaN)}</div>
+      </div>
+      <div class="tags">${(b.top_tags || []).map(([t, n]) => `<span>${esc(t)} · ${num(n)}</span>`).join("")}</div>
+      <details><summary class="muted">Beliebteste Angebote (nach Favoriten)</summary>
+        <ol>${(b.top_angebote || []).map(a => `<li><a href="${safeUrl(a.url)}" target="_blank" rel="noopener">${esc(a.titel)}</a>
+          · ${a.preis != null ? num(a.preis).toFixed(2) + " " + esc(a.waehrung) : "–"} · ♥ ${num(a.favoriten)}</li>`).join("")}</ol>
+      </details>
+    </div>`).join("")
+    : `<div class="empty">Noch keine Etsy-Daten. Starte die Marktforschung auf GitHub (Modus „etsy“).</div>`;
+
+  const m = await loadJSON("data/modelle.json");
+  $("#modelle-updated").textContent = stamp(m?.aktualisiert);
+  modelle = m?.modelle ?? [];
+  renderModelle();
+}
+function renderModelle() {
+  const q = $("#modell-suche").value.trim().toLowerCase();
+  const nurErlaubt = $("#modell-filter").value === "erlaubt";
+  const rows = modelle
+    .filter(x => !nurErlaubt || x.verkauf === "ja" || x.verkauf === "eingeschränkt")
+    .filter(x => !q || [x.name, x.suchbegriff, x.designer, x.lizenz].join(" ").toLowerCase().includes(q))
+    .map(x => `<tr><td><a href="${safeUrl(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a><br><span class="muted">${esc(x.suchbegriff)}</span></td>
+      <td>${badge(x.verkauf)}</td><td title="${esc(x.hinweis)}">${esc(x.lizenz || "–")}</td>
+      <td class="num">${x.likes != null ? num(x.likes) : "–"}</td><td>${esc(x.designer)}</td></tr>`);
+  $("#modelle-table tbody").innerHTML = rows.join("") ||
+    `<tr><td colspan="5" class="muted" style="text-align:center;padding:1.2rem">${modelle.length ? "Keine Treffer für diesen Filter." : "Noch keine Modelle. Starte die Marktforschung auf GitHub (Modus „modelle“)."}</td></tr>`;
+}
+$("#modell-suche").addEventListener("input", renderModelle);
+$("#modell-filter").addEventListener("change", renderModelle);
+
+/* ================= Anleitung ================= */
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-copy-parent]");
+  if (!b) return;
+  const text = b.parentElement.innerText.replace(b.innerText, "").trim();
+  try { await navigator.clipboard.writeText(text); toast("Text kopiert"); }
+  catch { toast("Kopieren nicht möglich, bitte markieren"); }
+});
+
+/* ================= Start ================= */
+function refreshAll(withSettings = true) {
+  fillPlatformSelects();
+  if (withSettings) renderSettings();
+  renderResult(); renderProducts(); renderSales();
+}
+
+saleForm.elements.datum.value = today();
+refreshAll();
+writeCalc(null);
+renderMarket();
+const start = location.hash.slice(1);
+if (start && document.getElementById(start)?.classList.contains("tab")) showTab(start);
+
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
