@@ -1,12 +1,23 @@
 "use strict";
 
 /* ================= Speicher ================= */
+// Schlüssel mit Präfix "druckwerk-", damit sich die App eine Adresse mit anderen Programmen teilen kann
+// (z. B. eingebettet in der Studio-Verwaltung). Alte Schlüssel ohne Präfix werden einmal übernommen.
+const PREFIX = "druckwerk-";
 const store = {
   get(key, fallback) {
-    try { const v = JSON.parse(localStorage.getItem(key)); return v ?? fallback; }
-    catch { return fallback; }
+    try {
+      let raw = localStorage.getItem(PREFIX + key);
+      const embedded = window.parent !== window;
+      if (raw === null && !embedded && localStorage.getItem(key) !== null) {
+        raw = localStorage.getItem(key);
+        localStorage.setItem(PREFIX + key, raw);
+        localStorage.removeItem(key);
+      }
+      const v = JSON.parse(raw); return v ?? fallback;
+    } catch { return fallback; }
   },
-  set(key, value) { localStorage.setItem(key, JSON.stringify(value)); },
+  set(key, value) { localStorage.setItem(PREFIX + key, JSON.stringify(value)); },
 };
 
 const DEFAULT_SETTINGS = {
@@ -48,6 +59,14 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const NATIVE = !!window.Capacitor?.isNativePlatform?.();
 const WEB_BASE = "https://cherryjules.github.io/Projekt-Gandalf/";
 const APK_URL = "https://github.com/CherryJules/Projekt-Gandalf/releases/latest";
+
+/* Eingebettet in der Studio-Verwaltung (gleiche Adresse)? Dann kann sie Verkäufe in ihre Buchhaltung buchen. */
+const HOST = (() => {
+  try { return window.parent !== window && typeof window.parent.JL?.druckBuchen === "function" ? window.parent.JL : null; }
+  catch { return null; }
+})();
+const REMOTE_DATA = NATIVE || !!HOST;
+if (HOST) document.documentElement.classList.add("eingebettet");
 
 function toast(text) {
   const t = $("#toast");
@@ -237,7 +256,13 @@ function renderSales() {
     umsatz += n.umsatz; gewinn += n.gewinn; stueck += num(s.menge);
     if ((s.datum || "").startsWith(String(year))) { umsatzJahr += n.umsatz; anzahlJahr += 1; }
     const d = s.datum ? new Date(s.datum + "T00:00").toLocaleDateString("de-DE") : "";
-    return `<tr><td>${d}</td><td>${esc(s.produkt)}</td><td>${esc(s.plattform)}</td>
+    let buchung = "";
+    if (HOST) {
+      buchung = s.buchung && HOST.druckGebucht?.(s.buchung.einnahme)
+        ? ` <span class="badge ja" title="In der Buchhaltung gebucht">gebucht</span>`
+        : ` <button class="icon-btn" data-sale-book="${esc(s.id)}" title="In die Buchhaltung buchen">buchen</button>`;
+    }
+    return `<tr><td>${d}</td><td>${esc(s.produkt)}${buchung}</td><td>${esc(s.plattform)}</td>
       <td class="num">${num(s.menge)}</td><td class="num">${eur(n.umsatz)}</td>
       <td class="num ${n.gewinn >= 0 ? "pos" : "neg"}">${eur(n.gewinn)}</td>
       <td><button class="icon-btn" data-sale-delete="${esc(s.id)}" title="Löschen">✕</button></td></tr>`;
@@ -265,21 +290,54 @@ saleForm.elements.produkt.addEventListener("input", () => {
     saleForm.elements.plattform.value = p.plattform;
   }
 });
-saleForm.addEventListener("submit", e => {
+// Verkauf in der Buchhaltung der Studio-Verwaltung buchen (nur eingebettet)
+async function bookSale(s) {
+  const n = saleNumbers(s);
+  try {
+    s.buchung = await HOST.druckBuchen({
+      id: s.id, datum: s.datum, produkt: s.produkt, plattform: s.plattform,
+      menge: num(s.menge), preis: num(s.preis), gebuehren: Math.round(n.gebuehren * 100) / 100,
+    });
+    return true;
+  } catch (err) {
+    alert("Buchen nicht möglich: " + (err?.message || err));
+    return false;
+  }
+}
+if (HOST) {
+  const label = document.createElement("label");
+  label.className = "wide check";
+  label.innerHTML = `<span><input type="checkbox" name="buchen" checked> In der Buchhaltung buchen
+    (Einnahme und Plattformgebühr, Steuer wie bei deiner Fotografie)</span>`;
+  saleForm.querySelector(".actions").before(label);
+}
+saleForm.addEventListener("submit", async e => {
   e.preventDefault();
   const f = saleForm.elements;
-  sales.push({
+  const sale = {
     id: uid(), datum: f.datum.value, produkt: f.produkt.value.trim(), plattform: f.plattform.value,
     menge: num(f.menge.value) || 1, preis: num(f.preis.value), kosten: num(f.kosten.value),
-  });
+  };
+  const gebucht = HOST && f.buchen?.checked ? await bookSale(sale) : false;
+  sales.push(sale);
   save(); renderSales();
   f.produkt.value = ""; f.preis.value = ""; f.kosten.value = ""; f.menge.value = 1;
-  toast("Verkauf eingetragen");
+  toast(gebucht ? "Verkauf eingetragen und gebucht" : "Verkauf eingetragen");
 });
-$("#sales-table").addEventListener("click", e => {
+$("#sales-table").addEventListener("click", async e => {
+  const book = e.target.closest("[data-sale-book]");
+  if (book) {
+    const s = sales.find(x => x.id === book.dataset.saleBook);
+    if (s && await bookSale(s)) { save(); renderSales(); toast("In der Buchhaltung gebucht"); }
+    return;
+  }
   const b = e.target.closest("[data-sale-delete]");
-  if (b && confirm("Diesen Verkauf löschen?")) {
-    sales = sales.filter(s => s.id !== b.dataset.saleDelete);
+  if (!b) return;
+  const s = sales.find(x => x.id === b.dataset.saleDelete);
+  const hinweis = HOST && s?.buchung && HOST.druckGebucht?.(s.buchung.einnahme)
+    ? "\n\nDie Buchungen in der Buchhaltung bleiben bestehen. Falls nötig, dort stornieren." : "";
+  if (confirm("Diesen Verkauf löschen?" + hinweis)) {
+    sales = sales.filter(x => x.id !== b.dataset.saleDelete);
     save(); renderSales();
   }
 });
@@ -363,7 +421,7 @@ const stamp = iso => iso ? "Stand: " + new Date(iso).toLocaleString("de-DE", { d
 
 async function loadJSON(path) {
   try {
-    const r = await fetch(NATIVE ? WEB_BASE + path : path, { cache: "no-store" });
+    const r = await fetch(REMOTE_DATA ? WEB_BASE + path : path, { cache: "no-store" });
     return r.ok ? await r.json() : null;
   } catch { return null; }
 }
@@ -440,14 +498,13 @@ const start = location.hash.slice(1);
 if (start && document.getElementById(start)?.classList.contains("tab")) showTab(start);
 
 const excel = $("#excel-link");
-if (NATIVE) {
+if (REMOTE_DATA) {
   excel.href = WEB_BASE + "Kalkulation_3D-Druck.xlsx";
   excel.removeAttribute("download");
-  $("#apk-link")?.remove();
-} else {
-  $("#apk-link").href = APK_URL;
 }
+if (NATIVE) $("#apk-link")?.remove();
+else $("#apk-link").href = APK_URL;
 
-if (!NATIVE && "serviceWorker" in navigator && location.protocol === "https:") {
+if (!NATIVE && !HOST && "serviceWorker" in navigator && location.protocol === "https:") {
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }

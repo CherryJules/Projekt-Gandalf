@@ -155,3 +155,17 @@ td input { padding: .35rem .45rem; }
   .grid-form { grid-template-columns: 1fr 1fr; }
   .stats { grid-template-columns: 1fr 1fr; }
 }
+
+/* ---------- Checkbox-Zeile ---------- */
+label.check { flex-direction: row; align-items: center; color: var(--ink); font-size: .9rem; }
+label.check input { width: auto; margin-right: .45rem; }
+
+/* ---------- Eingebettet in der Studio-Verwaltung ---------- */
+.eingebettet body { background: transparent; min-height: 0; }
+.eingebettet .top { position: static; background: transparent; color: var(--ink); padding: 0 0 .5rem; border-bottom: 1px solid var(--line); }
+.eingebettet .brand { display: none; }
+.eingebettet .tabs button { color: var(--muted); }
+.eingebettet .tabs button:hover { color: var(--ink); }
+.eingebettet .tabs button.active { background: var(--ink); color: #fff; }
+.eingebettet main { max-width: none; padding: 1rem 0 2rem; }
+.eingebettet .result { position: static; }
