@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 
 rm -rf www android
 mkdir -p www
-cp -r ../index.html ../app.js ../app.css ../manifest.json ../icons www/
+cp -r ../index.html ../app.js ../app.css ../manifest.json ../icons ../fonts www/
 
 npm install --no-audit --no-fund
 npx cap add android

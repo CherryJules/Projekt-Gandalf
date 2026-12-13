@@ -9,6 +9,7 @@ on:
       - app.css
       - manifest.json
       - icons/**
+      - fonts/**
       - apk/**
       - .github/workflows/android.yml
   workflow_dispatch:
