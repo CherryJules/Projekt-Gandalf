@@ -1,0 +1,8 @@
+{
+  "appId": "io.github.cherryjules.druckwerk",
+  "appName": "Druckwerk",
+  "webDir": "www",
+  "android": {
+    "adjustMarginsForEdgeToEdge": "auto"
+  }
+}

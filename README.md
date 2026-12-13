@@ -18,8 +18,20 @@ Web-App für den Verkauf von 3D-Drucken (Bambu Lab A1 + AMS Lite). Läuft im Bro
 ---
 
 ## Als App aufs Handy
+
+### Android-App (APK)
+1. Auf dem Handy **https://github.com/CherryJules/Projekt-Gandalf/releases/latest** öffnen.
+2. **Druckwerk.apk** herunterladen und öffnen.
+3. Beim ersten Mal fragt Android, ob der Browser Apps installieren darf: **„Aus dieser Quelle zulassen“**.
+4. Updates: Neue APK genauso herunterladen und darüber installieren. Deine Daten bleiben erhalten.
+
+Die APK wird bei jeder Änderung an der App automatisch neu gebaut (`.github/workflows/android.yml`, Capacitor). Signiert wird sie mit dem Schlüssel aus den Secrets `ANDROID_KEYSTORE_BASE64` und `ANDROID_KEYSTORE_PASSWORD`. Diesen Schlüssel nicht verlieren, sonst gehen Updates nur noch nach Deinstallation.
+
+### Ohne APK (Web-App)
 - **Android (Chrome):** App-Link öffnen → Menü ⋮ → **„App installieren“** bzw. „Zum Startbildschirm hinzufügen“
 - **iPhone (Safari):** App-Link öffnen → Teilen-Symbol → **„Zum Home-Bildschirm“**
+
+Achtung: Web-App und APK speichern ihre Daten getrennt. Mit „Sicherung herunterladen“ und „Sicherung laden“ überträgst du sie.
 
 ---
 

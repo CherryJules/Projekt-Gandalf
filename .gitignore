@@ -10,3 +10,15 @@ __pycache__/
 
 # Lokale Claude-Einstellungen
 .claude/
+
+# Android-Build (wird in GitHub Actions erzeugt)
+apk/www/
+apk/android/
+apk/node_modules/
+apk/package-lock.json
+apk/*.apk
+
+# Android-Signierschlüssel: nur lokal sichern, nie hochladen
+signing/
+*.keystore
+*.jks

@@ -44,6 +44,11 @@ const safeUrl = u => /^https:\/\//i.test(String(u ?? "")) ? esc(u) : "#";
 const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
+/* Läuft die Seite als Android-App (Capacitor)? Dann Marktdaten online von GitHub Pages holen. */
+const NATIVE = !!window.Capacitor?.isNativePlatform?.();
+const WEB_BASE = "https://cherryjules.github.io/Projekt-Gandalf/";
+const APK_URL = "https://github.com/CherryJules/Projekt-Gandalf/releases/latest";
+
 function toast(text) {
   const t = $("#toast");
   t.textContent = text;
@@ -289,7 +294,19 @@ $("#export-csv").addEventListener("click", () => {
   download("verkaeufe.csv", "﻿" + [head.map(q).join(";"), ...lines].join("\r\n"), "text/csv");
 });
 
-function download(name, content, type) {
+async function download(name, content, type) {
+  if (NATIVE) {
+    // In der Android-App gibt es keinen Browser-Download: Datei speichern und über "Teilen" weitergeben
+    // (z. B. an Google Drive, E-Mail oder "In Dateien speichern").
+    const { Filesystem, Share } = window.Capacitor.Plugins || {};
+    try {
+      const { uri } = await Filesystem.writeFile({ path: name, data: content, directory: "CACHE", encoding: "utf8" });
+      await Share.share({ title: name, files: [uri], dialogTitle: "Datei speichern oder senden" });
+    } catch (err) {
+      if (!/cancel/i.test(String(err?.message))) alert("Speichern nicht möglich: " + (err?.message || err));
+    }
+    return;
+  }
   const url = URL.createObjectURL(new Blob([content], { type }));
   const a = Object.assign(document.createElement("a"), { href: url, download: name });
   document.body.append(a); a.click(); a.remove();
@@ -346,7 +363,7 @@ const stamp = iso => iso ? "Stand: " + new Date(iso).toLocaleString("de-DE", { d
 
 async function loadJSON(path) {
   try {
-    const r = await fetch(path, { cache: "no-store" });
+    const r = await fetch(NATIVE ? WEB_BASE + path : path, { cache: "no-store" });
     return r.ok ? await r.json() : null;
   } catch { return null; }
 }
@@ -422,6 +439,15 @@ renderMarket();
 const start = location.hash.slice(1);
 if (start && document.getElementById(start)?.classList.contains("tab")) showTab(start);
 
-if ("serviceWorker" in navigator && location.protocol === "https:") {
+const excel = $("#excel-link");
+if (NATIVE) {
+  excel.href = WEB_BASE + "Kalkulation_3D-Druck.xlsx";
+  excel.removeAttribute("download");
+  $("#apk-link")?.remove();
+} else {
+  $("#apk-link").href = APK_URL;
+}
+
+if (!NATIVE && "serviceWorker" in navigator && location.protocol === "https:") {
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
