@@ -1,6 +1,6 @@
 // Offline-Unterstützung: App-Dateien aus dem Cache, Marktdaten immer frisch aus dem Netz.
-const CACHE = "druckwerk-v1";
-const SHELL = ["./", "index.html", "app.css", "app.js", "manifest.json", "icons/icon.svg", "icons/icon-192.png"];
+const CACHE = "druckwerk-v2";
+const SHELL = ["./", "index.html", "app.css", "app.js", "manifest.json", "icons/icon.svg", "icons/icon-192.png", "fonts/libre-caslon-display-400.ttf", "fonts/libre-franklin-400.ttf", "fonts/libre-franklin-600.ttf"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

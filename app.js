@@ -22,6 +22,7 @@ const store = {
 
 const DEFAULT_SETTINGS = {
   filament: 20, strom: 0.35, watt: 100, verschleiss: 0.10, faktor: 3, lohn: 15,
+  kleinunternehmer: true, ust: 19,
   plattformen: [
     { name: "Etsy", pct: 10.5, fix: 0.49 },
     { name: "eBay", pct: 11, fix: 0.35 },
@@ -37,12 +38,15 @@ const EXAMPLE_PRODUCTS = [
 let settings = { ...DEFAULT_SETTINGS, ...store.get("settings", {}) };
 let products = store.get("products", null) ?? EXAMPLE_PRODUCTS;
 let sales = store.get("sales", []);
+let filamente = store.get("filamente", []);
 
 const save = () => {
   store.set("settings", settings);
   store.set("products", products);
   store.set("sales", sales);
+  store.set("filamente", filamente);
 };
+const STATUS = ["Idee", "Entwurf", "Testdruck", "Fotografiert", "Online"];
 
 /* ================= Helfer ================= */
 const $ = (s, root = document) => root.querySelector(s);
@@ -117,22 +121,39 @@ function platform(name) {
 }
 
 /* ================= Rechnung (wie in der Excel-Datei) ================= */
+// Kleinunternehmer: Preis = Preis auf der Plattform, keine Umsatzsteuer.
+// Sonst: Preis = Grundpreis ohne USt; auf der Plattform steht Grundpreis + USt, aufgerundet auf ,90 €.
+// Einkäufe (Material, Strom, Verschleiß, Zubehör, Verpackung) zählen dann ohne USt, weil sie als Vorsteuer zurückkommen.
+const ku = () => settings.kleinunternehmer !== false;
+const ustSatz = () => (ku() ? 0 : num(settings.ust) / 100);
+const auf90 = v => Math.max(0, Math.ceil(v - 0.9 - 1e-9)) + 0.9;
+function bruttoPreis(netto) {
+  const u = ustSatz();
+  return netto > 0 ? (u ? auf90(netto * (1 + u)) : netto) : 0;
+}
 function calculate(p) {
   const s = settings;
   const pl = platform(p.plattform);
   const rate = num(pl.pct) / 100, fix = num(pl.fix);
-  const material = (num(p.gramm) + num(p.purge)) / 1000 * num(s.filament);
-  const strom = num(p.stunden) * num(s.watt) / 1000 * num(s.strom);
-  const verschleiss = num(p.stunden) * num(s.verschleiss);
-  const selbst = material + strom + verschleiss + num(p.verpackung) + num(p.versand);
+  const u = ustSatz(), vst = 1 / (1 + u);
+  const material = (num(p.gramm) + num(p.purge)) / 1000 * num(s.filament) * vst;
+  const strom = num(p.stunden) * num(s.watt) / 1000 * num(s.strom) * vst;
+  const verschleiss = num(p.stunden) * num(s.verschleiss) * vst;
+  const zubehoer = (num(p.zubehoer) + num(p.verpackung)) * vst;
+  const selbst = material + strom + verschleiss + zubehoer + num(p.versand);
   const preis = num(p.preis);
-  const gebuehren = preis > 0 ? preis * rate + fix : 0;
-  const gewinn = preis > 0 ? preis - selbst - gebuehren : NaN;
-  const marge = preis > 0 ? gewinn / preis : NaN;
-  const proStunde = preis > 0 && num(p.arbeit) > 0 ? gewinn / (num(p.arbeit) / 60) : NaN;
-  const empfohlen = rate < 1 ? (selbst * num(s.faktor) + fix) / (1 - rate) : NaN;
-  const mindest = rate < 1 ? (selbst + num(p.arbeit) / 60 * num(s.lohn) + fix) / (1 - rate) : NaN;
-  return { material, strom, verschleiss, selbst, gebuehren, gewinn, marge, proStunde, empfohlen, mindest, preis };
+  const brutto = bruttoPreis(preis);
+  const netto = brutto * vst;
+  const ust = brutto - netto;
+  const gebuehren = brutto > 0 ? brutto * rate + fix : 0;
+  const gewinn = brutto > 0 ? netto - selbst - gebuehren : NaN;
+  const marge = netto > 0 ? gewinn / netto : NaN;
+  const proStunde = brutto > 0 && num(p.arbeit) > 0 ? gewinn / (num(p.arbeit) / 60) : NaN;
+  // Preise auf der Plattform (inkl. USt), bei denen Faktor bzw. Stundenlohn erreicht werden
+  const teiler = vst - rate;
+  const empfohlen = teiler > 0 ? (selbst * num(s.faktor) + fix) / teiler : NaN;
+  const mindest = teiler > 0 ? (selbst + num(p.arbeit) / 60 * num(s.lohn) + fix) / teiler : NaN;
+  return { material, strom, verschleiss, zubehoer, selbst, gebuehren, gewinn, marge, proStunde, empfohlen, mindest, preis, brutto, netto, ust };
 }
 
 /* ================= Navigation ================= */
@@ -165,7 +186,9 @@ function fillPlatformSelects() {
 
 /* ================= Kalkulator ================= */
 const calcForm = $("#calc-form");
-const FIELDS = ["id", "name", "plattform", "preis", "gramm", "purge", "stunden", "arbeit", "verpackung", "versand"];
+const FIELDS = ["id", "name", "plattform", "preis", "gramm", "purge", "stunden", "arbeit", "zubehoer", "verpackung", "versand",
+  "kategorie", "status", "anlass", "onlineBis", "farben", "farbvorschlag", "groesse", "schwierigkeit", "bauweise", "notiz"];
+const NUM_FIELDS = ["preis", "gramm", "purge", "stunden", "arbeit", "zubehoer", "verpackung", "versand"];
 
 function readCalc() {
   const o = {};
@@ -175,6 +198,9 @@ function readCalc() {
 function writeCalc(p) {
   FIELDS.forEach(f => { calcForm.elements[f].value = p?.[f] ?? ""; });
   if (!p?.plattform) calcForm.elements.plattform.selectedIndex = 0;
+  if (!p?.status) calcForm.elements.status.value = "Idee";
+  // Details aufklappen, wenn das Produkt welche hat
+  calcForm.querySelector(".design-details").open = !!(p && ["anlass", "bauweise", "farbvorschlag", "notiz"].some(k => p[k]));
   $("#save-product").textContent = p?.id ? "Änderungen speichern" : "Als Produkt speichern";
   renderResult();
 }
@@ -183,13 +209,13 @@ function renderResult() {
   const p = readCalc();
   const r = calculate(p);
   const box = $("#calc-result");
-  const hasPrice = r.preis > 0;
+  const hasPrice = r.brutto > 0;
   const cls = v => (v >= 0 ? "pos" : "neg");
   let tip = "";
   if (r.selbst > 0) {
     if (!hasPrice) tip = `Trag einen Verkaufspreis ein. Mein Vorschlag: <b>${eur(r.empfohlen)}</b>.`;
-    else if (r.preis < r.mindest) tip = `Unter <b>${eur(r.mindest)}</b> deckst du deinen Wunsch-Stundenlohn nicht. Überleg, ob du den Preis erhöhst oder mehrere Teile auf einmal druckst.`;
-    else if (r.preis < r.empfohlen) tip = `Solide. Mit dem Wunsch-Faktor ×${num(settings.faktor)} wären es <b>${eur(r.empfohlen)}</b>.`;
+    else if (r.brutto < r.mindest) tip = `Unter <b>${eur(r.mindest)}</b> deckst du deinen Wunsch-Stundenlohn nicht. Überleg, ob du den Preis erhöhst oder mehrere Teile auf einmal druckst.`;
+    else if (r.brutto < r.empfohlen) tip = `Solide. Mit dem Wunsch-Faktor ×${num(settings.faktor)} wären es <b>${eur(r.empfohlen)}</b>.`;
     else tip = `Guter Preis: Selbstkosten, Gebühren und Arbeitszeit sind gedeckt.`;
   }
   box.innerHTML = `
@@ -198,10 +224,13 @@ function renderResult() {
       <span class="value ${hasPrice ? cls(r.gewinn) : ""}">${hasPrice ? eur(r.gewinn) : "–"}</span>
     </div>
     <dl>
+      ${ku() ? "" : `<dt>Preis auf der Plattform (inkl. ${pct(ustSatz())} USt)</dt><dd><b>${eur(r.brutto)}</b></dd>
+      <dt>davon Umsatzsteuer</dt><dd>${eur(r.ust)}</dd><hr>`}
       <dt>Material</dt><dd>${eur(r.material)}</dd>
       <dt>Strom</dt><dd>${eur(r.strom)}</dd>
       <dt>Verschleiß</dt><dd>${eur(r.verschleiss)}</dd>
-      <dt>Verpackung + Versand</dt><dd>${eur(num(p.verpackung) + num(p.versand))}</dd>
+      <dt>Zubehör + Verpackung</dt><dd>${eur(r.zubehoer)}</dd>
+      <dt>Eigener Versand</dt><dd>${eur(num(p.versand))}</dd>
       <hr>
       <dt><b>Selbstkosten</b></dt><dd><b>${eur(r.selbst)}</b></dd>
       <dt>Gebühren (${esc(p.plattform || "–")})</dt><dd>${eur(r.gebuehren)}</dd>
@@ -218,7 +247,8 @@ calcForm.addEventListener("input", renderResult);
 calcForm.addEventListener("submit", e => {
   e.preventDefault();
   const p = readCalc();
-  ["preis", "gramm", "purge", "stunden", "arbeit", "verpackung", "versand"].forEach(f => { p[f] = num(p[f]); });
+  NUM_FIELDS.forEach(f => { p[f] = num(p[f]); });
+  p.farben = p.farben === "" ? "" : num(p.farben);
   if (p.id) {
     products = products.map(x => (x.id === p.id ? p : x));
     toast("Produkt aktualisiert");
@@ -237,20 +267,50 @@ $("#reset-calc").addEventListener("click", () => writeCalc(null));
 function renderProducts() {
   const list = $("#product-list");
   $("#product-names").innerHTML = products.map(p => `<option value="${esc(p.name)}">`).join("");
+  const katSel = $("#produkt-kategorie"), statSel = $("#produkt-status");
+  const kats = [...new Set(products.map(p => p.kategorie).filter(Boolean))].sort((a, b) => a.localeCompare(b, "de"));
+  const kat = katSel.value;
+  katSel.innerHTML = `<option value="">Alle Kategorien</option>` + kats.map(k => `<option>${esc(k)}</option>`).join("");
+  if (kats.includes(kat)) katSel.value = kat;
+  const zaehl = st => products.filter(p => (p.status || "Idee") === st && (!katSel.value || p.kategorie === katSel.value)).length;
+  $("#status-leiste").innerHTML = STATUS.map(st => `<button type="button" class="chip${statSel.value === st ? " an" : ""}" data-status-chip="${st}">${st} <b>${zaehl(st)}</b></button>`).join("");
   if (!products.length) {
     list.innerHTML = `<div class="empty">Noch keine Produkte. Rechne eins im Kalkulator durch und speichere es.</div>`;
     return;
   }
-  list.innerHTML = products.map(p => {
+  const q = $("#produkt-suche").value.trim().toLowerCase();
+  const treffer = products.filter(p =>
+    (!katSel.value || p.kategorie === katSel.value) &&
+    (!statSel.value || (p.status || "Idee") === statSel.value) &&
+    (!q || [p.name, p.anlass, p.farbvorschlag, p.notiz, p.kategorie].join(" ").toLowerCase().includes(q)));
+  if (!treffer.length) { list.innerHTML = `<div class="empty">Keine Produkte für diesen Filter.</div>`; return; }
+  list.innerHTML = treffer.map(p => {
     const r = calculate(p);
+    const st = p.status || "Idee";
+    const zusatz = [p.kategorie, p.anlass, p.onlineBis && p.onlineBis !== "sofort" ? "online bis " + p.onlineBis : ""].filter(Boolean).map(esc).join(" · ");
     return `<div class="item" data-id="${esc(p.id)}" role="button" tabindex="0">
-      <span class="title">${esc(p.name)}</span>
+      <span class="title">${esc(p.name)} <span class="badge status-${STATUS.indexOf(st)}">${esc(st)}</span></span>
       <span class="figure"><b class="${r.gewinn >= 0 ? "pos" : "neg"}">${eur(r.gewinn)}</b><br><span class="muted">Gewinn</span></span>
-      <span class="meta">${esc(p.plattform)} · ${eur(r.preis)} · Selbstkosten ${eur(r.selbst)} · Marge ${pct(r.marge)}
+      ${zusatz ? `<span class="meta">${zusatz}</span>` : ""}
+      <span class="meta">${esc(p.plattform)} · ${eur(r.brutto)}${ku() ? "" : " inkl. USt"} · Selbstkosten ${eur(r.selbst)} · Gebühren ${eur(r.gebuehren)}
+        · Marge ${pct(r.marge)} · pro Arbeitsstunde ${eur(r.proStunde)}
         · <button class="icon-btn danger" data-delete="${esc(p.id)}" title="Löschen">Löschen</button></span>
     </div>`;
   }).join("");
 }
+["#produkt-suche", "#produkt-kategorie", "#produkt-status"].forEach(sel => $(sel).addEventListener("input", renderProducts));
+$("#status-leiste").addEventListener("click", e => {
+  const b = e.target.closest("[data-status-chip]");
+  if (!b) return;
+  const sel = $("#produkt-status");
+  sel.value = sel.value === b.dataset.statusChip ? "" : b.dataset.statusChip;
+  renderProducts();
+});
+function fillStatusSelects() {
+  $("#produkt-status").innerHTML = `<option value="">Jeder Status</option>` + STATUS.map(s => `<option>${s}</option>`).join("");
+  $$(".status-select").forEach(sel => { sel.innerHTML = STATUS.map(s => `<option>${s}</option>`).join(""); });
+}
+fillStatusSelects();
 $("#product-list").addEventListener("click", e => {
   const del = e.target.closest("[data-delete]");
   if (del) {
@@ -272,6 +332,60 @@ $("#product-list").addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.classList.contains("item")) e.target.click();
 });
 
+/* ================= Filamente ================= */
+const filFehlt = f => (f.ist === null || f.ist === "" || f.ist === undefined) ? NaN : Math.max(0, num(f.soll) - num(f.ist));
+function renderFilamente() {
+  const rows = filamente.map(f => {
+    const fehlt = filFehlt(f), offen = Number.isNaN(fehlt);
+    const kosten = offen ? NaN : Math.ceil(fehlt - 1e-9) * num(f.preis);
+    const zustand = offen ? "" : (num(f.ist) < num(f.soll) ? "zu-wenig" : "genug");
+    const link = f.link || f.shop;
+    return `<tr data-fil="${esc(f.id)}">
+      <td>${esc(f.linie)}</td>
+      <td><b>${esc(f.farbton)}</b>${f.bambu ? `<br><span class="muted">${esc(f.bambu)}</span>` : ""}</td>
+      <td class="wofuer">${esc(f.wofuer)}${f.notiz ? `<br><span class="muted">${esc(f.notiz)}</span>` : ""}</td>
+      <td class="num"><input type="number" step="0.5" min="0" data-fil-key="soll" value="${esc(f.soll)}" aria-label="Soll"></td>
+      <td class="num"><input type="number" step="0.1" min="0" data-fil-key="ist" class="ist ${zustand}" value="${f.ist ?? ""}" placeholder="?" aria-label="Ist"></td>
+      <td class="num">${offen ? "–" : fehlt.toLocaleString("de-DE")}</td>
+      <td class="num">${eur(num(f.preis))}</td>
+      <td class="num">${offen || !fehlt ? "–" : eur(kosten)}</td>
+      <td>${link ? `<a href="${safeUrl(link)}" target="_blank" rel="noopener">${f.link ? "Farbe öffnen" : "Shop"}</a>` : ""}</td>
+      <td><button class="icon-btn" data-fil-delete="${esc(f.id)}" title="Löschen">✕</button></td></tr>`;
+  });
+  $("#filament-table tbody").innerHTML = rows.join("") ||
+    `<tr><td colspan="10" class="muted" style="text-align:center;padding:1.2rem">Noch keine Filamente. Unten hinzufügen oder die Ergänzungsdatei aus der Tabelle laden (Einstellungen → Sicherung laden).</td></tr>`;
+  const mitIst = filamente.filter(f => !Number.isNaN(filFehlt(f)));
+  const nach = mitIst.filter(f => filFehlt(f) > 0);
+  const summe = nach.reduce((a, f) => a + Math.ceil(filFehlt(f) - 1e-9) * num(f.preis), 0);
+  $("#filament-stats").innerHTML = [
+    ["Farben", filamente.length], ["Nachbestellen", nach.length],
+    ["Bestand fehlt", filamente.length - mitIst.length], ["Kosten Nachbestellung", eur(summe)],
+  ].map(([l, v]) => `<div class="stat"><div class="label">${l}</div><div class="value">${v}</div></div>`).join("");
+}
+$("#filament-table").addEventListener("change", e => {
+  const key = e.target.dataset.filKey; if (!key) return;
+  const f = filamente.find(x => x.id === e.target.closest("tr").dataset.fil); if (!f) return;
+  f[key] = e.target.value === "" ? (key === "ist" ? null : 0) : num(e.target.value);
+  save(); renderFilamente();
+});
+$("#filament-table").addEventListener("click", e => {
+  const b = e.target.closest("[data-fil-delete]"); if (!b) return;
+  const f = filamente.find(x => x.id === b.dataset.filDelete);
+  if (f && confirm(`„${f.linie} ${f.farbton}“ löschen?`)) {
+    filamente = filamente.filter(x => x.id !== f.id); save(); renderFilamente();
+  }
+});
+$("#filament-form").addEventListener("submit", e => {
+  e.preventDefault();
+  const f = e.target.elements;
+  filamente.push({
+    id: uid(), linie: f.linie.value.trim(), farbton: f.farbton.value.trim(), bambu: f.bambu.value.trim(),
+    wofuer: f.wofuer.value.trim(), soll: num(f.soll.value), ist: f.ist.value === "" ? null : num(f.ist.value),
+    preis: num(f.preis.value), link: /^https:\/\//i.test(f.link.value) ? f.link.value.trim() : "", shop: "", notiz: "",
+  });
+  save(); renderFilamente(); e.target.reset(); toast("Filament hinzugefügt");
+});
+
 /* ================= Verkäufe ================= */
 const saleForm = $("#sale-form");
 
@@ -280,8 +394,10 @@ function saleNumbers(s) {
   // extra: bei Importen Versand minus Rabatte der Bestellung (einmal pro Bestellung)
   const umsatz = Math.max(0, num(s.menge) * num(s.preis) + num(s.extra));
   const gebuehren = umsatz > 0 ? umsatz * num(pl.pct) / 100 + num(pl.fix) : 0;
-  const gewinn = umsatz - num(s.menge) * num(s.kosten) - gebuehren;
-  return { umsatz, gebuehren, gewinn };
+  // ust: Satz beim Eintragen (0 = Kleinunternehmer); Umsatzsteuer geht ans Finanzamt
+  const ust = umsatz - umsatz / (1 + num(s.ust) / 100);
+  const gewinn = umsatz - ust - num(s.menge) * num(s.kosten) - gebuehren;
+  return { umsatz, gebuehren, gewinn, ust };
 }
 
 function renderSales() {
@@ -324,7 +440,7 @@ saleForm.elements.produkt.addEventListener("input", () => {
   const p = products.find(x => x.name === saleForm.elements.produkt.value);
   if (p) {
     saleForm.elements.kosten.value = calculate(p).selbst.toFixed(2);
-    if (!saleForm.elements.preis.value) saleForm.elements.preis.value = num(p.preis) || "";
+    if (!saleForm.elements.preis.value) saleForm.elements.preis.value = calculate(p).brutto || "";
     saleForm.elements.plattform.value = p.plattform;
   }
 });
@@ -356,7 +472,7 @@ saleForm.addEventListener("submit", async e => {
   const f = saleForm.elements;
   const sale = {
     id: uid(), datum: f.datum.value, produkt: f.produkt.value.trim(), plattform: f.plattform.value,
-    menge: num(f.menge.value) || 1, preis: num(f.preis.value), kosten: num(f.kosten.value),
+    menge: num(f.menge.value) || 1, preis: num(f.preis.value), kosten: num(f.kosten.value), ust: num(ustSatz() * 100),
   };
   const gebucht = HOST && f.buchen?.checked ? await bookSale(sale) : false;
   sales.push(sale);
@@ -468,7 +584,7 @@ function importEtsy(text) {
       id: uid(), datum: etsyDate(get(r, "datum")) || today(), produkt, plattform: "Etsy",
       menge: Math.max(1, Math.round(etsyNum(get(r, "menge")) || 1)), preis: etsyNum(get(r, "preis")),
       kosten: p ? Math.round(calculate(p).selbst * 100) / 100 : 0, extra: Math.round(extra * 100) / 100,
-      etsyKey: key, etsyOrder: order, ohneKosten: !p,
+      etsyKey: key, etsyOrder: order, ohneKosten: !p, ust: num(ustSatz() * 100),
     });
   }
   return { neu, doppelt, fremdeWaehrung };
@@ -532,21 +648,25 @@ async function download(name, content, type) {
 /* ================= Einstellungen ================= */
 const settingsForm = $("#settings-form");
 function renderSettings() {
-  ["filament", "strom", "watt", "verschleiss", "faktor", "lohn"].forEach(k => { settingsForm.elements[k].value = settings[k]; });
+  ["filament", "strom", "watt", "verschleiss", "faktor", "lohn", "ust"].forEach(k => { settingsForm.elements[k].value = settings[k]; });
+  settingsForm.elements.kleinunternehmer.checked = ku();
+  settingsForm.elements.ust.disabled = ku();
   $("#fee-table tbody").innerHTML = settings.plattformen.map((p, i) => `<tr>
     <td>${esc(p.name)}</td>
     <td class="num"><input type="number" step="0.1" min="0" max="99" data-fee="${i}" data-key="pct" value="${p.pct}"></td>
     <td class="num"><input type="number" step="0.01" min="0" data-fee="${i}" data-key="fix" value="${p.fix}"></td></tr>`).join("");
 }
 settingsForm.addEventListener("input", e => {
-  if (e.target.name) { settings[e.target.name] = num(e.target.value); save(); refreshAll(); }
+  if (!e.target.name) return;
+  settings[e.target.name] = e.target.type === "checkbox" ? e.target.checked : num(e.target.value);
+  save(); refreshAll();
 });
 $("#fee-table").addEventListener("input", e => {
   const i = e.target.dataset.fee;
   if (i !== undefined) { settings.plattformen[i][e.target.dataset.key] = num(e.target.value); save(); refreshAll(false); }
 });
 $("#backup").addEventListener("click", () => {
-  const data = { app: "druckwerk", version: 1, erstellt: new Date().toISOString(), settings, products, sales };
+  const data = { app: "druckwerk", version: 1, erstellt: new Date().toISOString(), settings, products, sales, filamente };
   download(`druckwerk-sicherung-${today()}.json`, JSON.stringify(data, null, 2), "application/json");
 });
 $("#restore").addEventListener("change", async e => {
@@ -555,10 +675,29 @@ $("#restore").addEventListener("change", async e => {
   try {
     const data = JSON.parse(await file.text());
     if (data.app !== "druckwerk") throw new Error("Keine Druckwerk-Sicherung");
+    if (data.ergaenzen) {
+      // Ergänzungsdatei (z. B. aus der Excel-Tabelle): hinzufügen bzw. gleichnamige aktualisieren, Verkäufe bleiben
+      const neuP = Array.isArray(data.products) ? data.products : [], neuF = Array.isArray(data.filamente) ? data.filamente : [];
+      if (!confirm(`${neuP.length} Produkte und ${neuF.length} Filamente übernehmen?\n\nGleichnamige werden aktualisiert, alles andere bleibt (auch deine Verkäufe).`)) return;
+      const merge = (liste, neu, schluessel) => {
+        const out = [...liste];
+        for (const n of neu) {
+          const i = out.findIndex(x => x.id === n.id || schluessel(x) === schluessel(n));
+          if (i >= 0) out[i] = { ...out[i], ...n, id: out[i].id, ...(n.ist === null && out[i].ist != null ? { ist: out[i].ist } : {}) };
+          else out.push({ ...n });
+        }
+        return out;
+      };
+      products = merge(products, neuP, p => String(p.name).trim().toLowerCase());
+      filamente = merge(filamente, neuF, f => `${f.linie}|${f.farbton}`.toLowerCase());
+      save(); refreshAll(); toast("Produkte und Filamente übernommen");
+      return;
+    }
     if (!confirm("Aktuelle Daten durch die Sicherung ersetzen?")) return;
     settings = { ...DEFAULT_SETTINGS, ...data.settings };
     products = Array.isArray(data.products) ? data.products : [];
     sales = Array.isArray(data.sales) ? data.sales : [];
+    filamente = Array.isArray(data.filamente) ? data.filamente : [];
     save(); refreshAll(); toast("Sicherung geladen");
   } catch (err) {
     alert("Die Datei konnte nicht geladen werden: " + err.message);
@@ -645,7 +784,9 @@ document.addEventListener("click", async e => {
 function refreshAll(withSettings = true) {
   fillPlatformSelects();
   if (withSettings) renderSettings();
-  renderResult(); renderProducts(); renderSales();
+  const pl = $(".preis-label");
+  if (pl) pl.textContent = ku() ? "Verkaufspreis (€)" : "Grundpreis ohne USt (€)";
+  renderResult(); renderProducts(); renderSales(); renderFilamente();
 }
 
 saleForm.elements.datum.value = today();

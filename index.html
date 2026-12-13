@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Druckwerk – 3D-Druck-Business</title>
-  <meta name="theme-color" content="#1f2a24">
+  <meta name="theme-color" content="#2A211B">
   <meta name="description" content="Kalkulation, Verkäufe und Marktforschung für den Verkauf von 3D-Drucken.">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="app.css?v=8">
+  <link rel="stylesheet" href="app.css?v=9">
 </head>
 <body>
   <header class="top">
@@ -20,6 +20,7 @@
     <nav class="tabs" id="tabs" aria-label="Bereiche">
       <button data-tab="kalkulator" class="active">Kalkulator</button>
       <button data-tab="produkte">Produkte</button>
+      <button data-tab="filamente">Filamente</button>
       <button data-tab="verkaeufe">Verkäufe</button>
       <button data-tab="markt">Markt</button>
       <button data-tab="anleitung">Anleitung</button>
@@ -39,14 +40,31 @@
             <input name="name" placeholder="z. B. Schlüsselanhänger mit Namen" required>
           </label>
           <label>Plattform <select name="plattform" class="plattform-select"></select></label>
-          <label>Verkaufspreis (€) <input name="preis" type="number" step="0.01" min="0" inputmode="decimal"></label>
+          <label><span class="preis-label">Verkaufspreis (€)</span> <input name="preis" type="number" step="0.01" min="0" inputmode="decimal"></label>
+          <label>Kategorie <input name="kategorie" list="kategorien" placeholder="z. B. Ohrringe"></label>
+          <datalist id="kategorien"><option value="Ohrringe"><option value="Weitere Produkte"><option value="Schlüsselanhänger"></datalist>
+          <label>Status <select name="status" class="status-select"></select></label>
           <label>Filament (g) <input name="gramm" type="number" step="0.1" min="0" inputmode="decimal"></label>
           <label>Abfall / Purge (g) <input name="purge" type="number" step="0.1" min="0" inputmode="decimal"></label>
           <label>Druckzeit (h) <input name="stunden" type="number" step="0.05" min="0" inputmode="decimal"></label>
           <label>Arbeitszeit (min) <input name="arbeit" type="number" step="1" min="0" inputmode="numeric"></label>
+          <label>Zubehör (€) <input name="zubehoer" type="number" step="0.01" min="0" inputmode="decimal" placeholder="Haken, NFC, Magnet"></label>
           <label>Verpackung (€) <input name="verpackung" type="number" step="0.01" min="0" inputmode="decimal"></label>
           <label>Eigener Versand (€) <input name="versand" type="number" step="0.01" min="0" inputmode="decimal"></label>
           <p class="hint wide">Abfall: in Bambu Studio „Flushed“. Eigener Versand: nur, wenn du den Versand selbst zahlst.</p>
+          <details class="wide design-details">
+            <summary>Design-Details</summary>
+            <div class="design-grid">
+              <label class="wide">Anlass / Zielgruppe <input name="anlass" placeholder="z. B. Valentinstag"></label>
+              <label>Online stellen bis <input name="onlineBis" placeholder="z. B. 15.01. oder sofort"></label>
+              <label>Anzahl Farben <input name="farben" type="number" step="1" min="0" inputmode="numeric"></label>
+              <label class="wide">Farbvorschlag <input name="farbvorschlag" placeholder="z. B. Weiß + Schwarz"></label>
+              <label>Größe (mm) <input name="groesse" placeholder="z. B. 22 × 21"></label>
+              <label>Schwierigkeit <select name="schwierigkeit"><option value=""></option><option>Sehr leicht</option><option>Leicht</option><option>Mittel</option><option>Schwer</option></select></label>
+              <label class="wide">Bauweise <textarea name="bauweise" rows="4" placeholder="So entsteht das Design in Tinkercad, Inkscape oder Bambu Studio"></textarea></label>
+              <label class="wide">Notiz <textarea name="notiz" rows="2"></textarea></label>
+            </div>
+          </details>
           <div class="actions wide">
             <button type="submit" class="primary" id="save-product">Als Produkt speichern</button>
             <button type="button" id="reset-calc">Neu</button>
@@ -60,8 +78,42 @@
     <!-- ============ PRODUKTE ============ -->
     <section id="produkte" class="tab">
       <h1>Deine Produkte</h1>
-      <p class="lead">Gespeicherte Kalkulationen. Antippen zum Bearbeiten.</p>
+      <p class="lead">Gespeicherte Kalkulationen und Design-Ideen. Antippen zum Bearbeiten.</p>
+      <div class="filters">
+        <input id="produkt-suche" type="search" placeholder="Suchen: Name, Anlass, Farbe …">
+        <select id="produkt-kategorie"><option value="">Alle Kategorien</option></select>
+        <select id="produkt-status"><option value="">Jeder Status</option></select>
+      </div>
+      <div class="status-leiste" id="status-leiste"></div>
       <div id="product-list" class="list"></div>
+    </section>
+
+    <!-- ============ FILAMENTE ============ -->
+    <section id="filamente" class="tab">
+      <h1>Filamente</h1>
+      <p class="lead">Soll- und Ist-Bestand in Spulen (1 kg). Ist wird rot, wenn weniger da ist als geplant, und grün, wenn es reicht.</p>
+      <div class="stats" id="filament-stats"></div>
+      <div class="table-wrap">
+        <table id="filament-table">
+          <thead><tr><th>Produktlinie</th><th>Farbe</th><th>Wofür</th><th class="num">Soll</th><th class="num">Ist</th><th class="num">Fehlt</th>
+            <th class="num">Preis</th><th class="num">Kosten</th><th>Shop</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <form id="filament-form" class="card grid-form add-form" autocomplete="off">
+        <h2 class="wide">Filament hinzufügen</h2>
+        <label>Produktlinie <input name="linie" list="filament-linien" required placeholder="z. B. PLA Matte"></label>
+        <datalist id="filament-linien"><option value="PLA Basic"><option value="PLA Matte"><option value="PLA Silk+"><option value="PLA Marble"><option value="PETG Basic"><option value="PETG Matte"><option value="TPU"></datalist>
+        <label>Farbe <input name="farbton" required placeholder="z. B. Terrakotta"></label>
+        <label>Name im Bambu-Shop <input name="bambu" placeholder="z. B. Terracotta (11203)"></label>
+        <label class="wide">Wofür <input name="wofuer" placeholder="z. B. Regenbogen-Ohrringe"></label>
+        <label>Soll (Spulen) <input name="soll" type="number" step="0.5" min="0" inputmode="decimal" required></label>
+        <label>Ist (Spulen) <input name="ist" type="number" step="0.1" min="0" inputmode="decimal"></label>
+        <label>Preis pro Spule (€) <input name="preis" type="number" step="0.01" min="0" inputmode="decimal"></label>
+        <label class="wide">Link zum Shop <input name="link" type="url" placeholder="https://eu.store.bambulab.com/products/…"></label>
+        <div class="actions wide"><button type="submit" class="primary">Hinzufügen</button></div>
+      </form>
+      <p class="hint">Angebrochene Spulen schätzen, z. B. 0,5. Preise laut Bambu Lab EU-Shop (Dezember 2026, mit Spule, ohne Mengenrabatt). Nachfüllspulen ohne Spulenkörper sind günstiger.</p>
     </section>
 
     <!-- ============ VERKÄUFE ============ -->
@@ -188,6 +240,28 @@
           <li>Lesezeichen mit Schriftzug</li>
         </ul>
       </details>
+
+      <details>
+        <summary>Hinweise für Ohrringe &amp; Co.</summary>
+        <ul class="hinweise">
+          <li><b>Druck:</b> Dicke 2 mm, flach aufs Druckbett, keine Stützen nötig. Volles Druckbett = Abfall vom Farbwechsel und Vorbereitungszeit fallen nur einmal an.</li>
+          <li><b>Loch für den Haken:</b> Ø 1,2–1,5 mm, mindestens 1,5 mm Material bis zum Rand. Testdruck mit echtem Haken machen.</li>
+          <li><b>Haken:</b> Nur nickelfreie Haken: Chirurgenstahl 316L, Titan oder 925er Silber. In der Beschreibung angeben (EU-Nickelgrenze nach REACH).</li>
+          <li><b>Produktsicherheit (GPSR):</b> Im Angebot: Hersteller (Name, Anschrift), Material (PLA, Haken-Material), Pflegehinweis (nicht ins Wasser, nicht in die Sonne im Auto).</li>
+          <li><b>Lizenz:</b> Designs aus Tinkercad-Grundformen oder selbst gezeichnet in Inkscape sind eigene Designs und frei verkaufbar. Fremde Modelle nur mit kommerzieller Lizenz (CC-BY/CC0 oder gekauft).</li>
+          <li><b>Schriften:</b> Für Initialen nur Schriften mit kommerzieller Lizenz, z. B. Google Fonts (Montserrat, Pacifico, Lobster, Fredoka).</li>
+          <li><b>Fotos:</b> Am Ohr und auf einer Schmuckkarte fotografieren, Größe mit Münze oder Hand zeigen, Gewicht („nur 1 g“) betonen.</li>
+          <li><b>Zwei-Ebenen-Stil (SVG):</b> Weiße Basis 1,6–2 mm (Umriss des Motivs + 1,2–1,5 mm Versatz), schwarzes Motiv 0,4–0,6 mm obendrauf. Basis und Motiv gleichzeitig laden, damit sie genau übereinander liegen.</li>
+          <li><b>Awareness-Themen:</b> Semikolon, Schleifen und Sprüche wie „Keep going“ sind frei verwendbar, Namen und Logos von Organisationen (z. B. „Project Semicolon“) nicht. Respektvoller Ton; mit Spenden nur werben, wenn sie wirklich stattfinden.</li>
+          <li><b>Zeitplan:</b> Valentinstag: ab Mitte Januar online. Ostern 2027 (28. März): ab Ende Februar. Halloween: ab Anfang September. Weihnachten: ab Anfang Oktober. Awareness: Mental Health Month (Mai), Welttag Suizidprävention (10.09.), Welttag psychische Gesundheit (10.10.).</li>
+          <li><b>NFC: welcher Sticker:</b> NTAG213 (reicht für einen Link) oder NTAG215, rund Ø 25 mm, als Sticker. Im 50er-Pack etwa 0,15–0,40 € pro Stück.</li>
+          <li><b>NFC: einbauen:</b> Tasche 0,5 mm größer als der Sticker und 0,1–0,2 mm tiefer als er dick ist. In Bambu Studio am Schichtregler Rechtsklick → „Pause hinzufügen“ auf der ersten Schicht, die die Tasche abdeckt. Darüber 0,6–1 mm Kunststoff.</li>
+          <li><b>NFC: beschreiben:</b> Mit der kostenlosen App „NFC Tools“ (Android/iPhone) den Link schreiben. Erst testen, dann optional sperren. Kein Metall direkt dahinter, sonst funktioniert der Sticker nicht.</li>
+          <li><b>Lithophanien:</b> Hohe Auflösung und guter Kontrast im Foto sind entscheidend. Weißes PLA, 100 % Füllung, aufrecht drucken. Kundenfotos nur mit Einverständnis verwenden und nicht weiterverwenden.</li>
+          <li><b>Magnete und kleine Teile:</b> Im Angebot auf Verschluckungsgefahr hinweisen; nicht als Kinderprodukt anbieten.</li>
+          <li><b>Wärme und draußen:</b> PLA wird ab etwa 55 °C weich (Auto im Sommer, heiße Tassen). Für Untersetzer, Pflanzenstecker und Hundemarken PETG nehmen.</li>
+        </ul>
+      </details>
     </section>
 
     <!-- ============ EINSTELLUNGEN ============ -->
@@ -200,6 +274,10 @@
         <label>Verschleiß (€ / Druckstunde) <input name="verschleiss" type="number" step="0.01" min="0"></label>
         <label>Wunsch-Faktor auf Selbstkosten <input name="faktor" type="number" step="0.1" min="1"></label>
         <label>Wunsch-Stundenlohn (€) <input name="lohn" type="number" step="0.5" min="0"></label>
+        <label class="check wide"><span><input type="checkbox" name="kleinunternehmer"> Kleinunternehmerregelung (§ 19 UStG): keine Umsatzsteuer</span></label>
+        <label>Umsatzsteuersatz (%) <input name="ust" type="number" step="1" min="0" max="99"></label>
+        <p class="hint wide">Grenze seit 2025: Umsatz im Vorjahr höchstens 25.000 € und im laufenden Jahr höchstens 100.000 €. Ohne Haken wird der Preis im Kalkulator zum Grundpreis ohne Umsatzsteuer.
+          Der Preis auf der Plattform ist dann Grundpreis + Umsatzsteuer, aufgerundet auf ,90 €. Material, Strom, Verschleiß, Zubehör und Verpackung zählen ohne Umsatzsteuer (Vorsteuer).</p>
       </form>
 
       <h2>Plattformgebühren</h2>
@@ -209,10 +287,11 @@
           <tbody></tbody>
         </table>
       </div>
-      <p class="hint">Schätzwerte (Stand Dezember 2026), bitte mit den aktuellen Gebühren von Etsy und eBay abgleichen. Gerechnet wird mit Kleinunternehmerregelung, also ohne Umsatzsteuer.</p>
+      <p class="hint">Schätzwerte (Stand Dezember 2026), bitte mit den aktuellen Gebühren von Etsy und eBay abgleichen. Ob mit oder ohne Umsatzsteuer gerechnet wird, stellst du oben bei der Kleinunternehmerregelung ein.</p>
 
       <h2>Deine Daten</h2>
-      <p>Produkte, Verkäufe und Einstellungen werden <b>nur in diesem Browser</b> gespeichert, nicht auf GitHub. Mach ab und zu eine Sicherung, besonders bevor du das Gerät wechselst.</p>
+      <p>Produkte, Verkäufe und Einstellungen werden <b>nur in diesem Browser</b> gespeichert, nicht auf GitHub. Mach ab und zu eine Sicherung, besonders bevor du das Gerät wechselst.
+        Eine Ergänzungsdatei (z. B. aus deiner Excel-Tabelle) lädst du ebenfalls über „Sicherung laden“: Sie fügt Produkte und Filamente hinzu, deine Verkäufe bleiben.</p>
       <div class="actions">
         <button id="backup">Sicherung herunterladen</button>
         <label class="button">Sicherung laden <input type="file" id="restore" accept="application/json" hidden></label>
@@ -223,6 +302,6 @@
   </main>
 
   <div id="toast" role="status"></div>
-  <script src="app.js?v=9"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>
