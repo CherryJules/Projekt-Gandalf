@@ -50,9 +50,10 @@ jobs:
           cd apk
           BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           if [ -n "$KEYSTORE_B64" ] && [ -n "$KS_PASS" ]; then
-            # Zeilenumbrüche/Leerzeichen entfernen (Windows hängt beim Speichern der Secrets \r\n an)
-            printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > release.keystore
-            KS_PASS="$(printf '%s' "$KS_PASS" | tr -d '\r\n')"
+            # Unsichtbare Zeichen entfernen (PowerShell hängt beim Speichern der Secrets BOM und \r\n an).
+            # Base64 besteht nur aus A-Z a-z 0-9 + / =, das Passwort nur aus Buchstaben und Ziffern.
+            printf '%s' "$KEYSTORE_B64" | tr -cd 'A-Za-z0-9+/=' | base64 -d > release.keystore
+            KS_PASS="$(printf '%s' "$KS_PASS" | tr -cd 'A-Za-z0-9')"
           else
             # Ohne festen Schlüssel: Notlösung. Jede so gebaute APK hat eine andere Signatur,
             # Updates gehen dann nur nach Deinstallieren (Daten vorher sichern!).
