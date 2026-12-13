@@ -241,7 +241,8 @@ const saleForm = $("#sale-form");
 
 function saleNumbers(s) {
   const pl = platform(s.plattform);
-  const umsatz = num(s.menge) * num(s.preis);
+  // extra: bei Importen Versand minus Rabatte der Bestellung (einmal pro Bestellung)
+  const umsatz = Math.max(0, num(s.menge) * num(s.preis) + num(s.extra));
   const gebuehren = umsatz > 0 ? umsatz * num(pl.pct) / 100 + num(pl.fix) : 0;
   const gewinn = umsatz - num(s.menge) * num(s.kosten) - gebuehren;
   return { umsatz, gebuehren, gewinn };
@@ -262,6 +263,7 @@ function renderSales() {
         ? ` <span class="badge ja" title="In der Buchhaltung gebucht">gebucht</span>`
         : ` <button class="icon-btn" data-sale-book="${esc(s.id)}" title="In die Buchhaltung buchen">buchen</button>`;
     }
+    if (s.ohneKosten) buchung += ` <span class="badge pruefen" title="Kein passendes Produkt gefunden: Selbstkosten fehlen, der Gewinn ist zu hoch.">Kosten fehlen</span>`;
     return `<tr><td>${d}</td><td>${esc(s.produkt)}${buchung}</td><td>${esc(s.plattform)}</td>
       <td class="num">${num(s.menge)}</td><td class="num">${eur(n.umsatz)}</td>
       <td class="num ${n.gewinn >= 0 ? "pos" : "neg"}">${eur(n.gewinn)}</td>
@@ -291,16 +293,18 @@ saleForm.elements.produkt.addEventListener("input", () => {
   }
 });
 // Verkauf in der Buchhaltung der Studio-Verwaltung buchen (nur eingebettet)
-async function bookSale(s) {
+async function bookSale(s, leise = false) {
   const n = saleNumbers(s);
   try {
     s.buchung = await HOST.druckBuchen({
-      id: s.id, datum: s.datum, produkt: s.produkt, plattform: s.plattform,
-      menge: num(s.menge), preis: num(s.preis), gebuehren: Math.round(n.gebuehren * 100) / 100,
+      id: s.id, datum: s.datum, produkt: s.produkt, plattform: s.plattform, bestellung: s.etsyOrder || "",
+      menge: num(s.menge), preis: num(s.preis), betrag: Math.round(n.umsatz * 100) / 100,
+      gebuehren: Math.round(n.gebuehren * 100) / 100,
     });
     return true;
   } catch (err) {
-    alert("Buchen nicht möglich: " + (err?.message || err));
+    bookSale.fehler = err?.message || String(err);
+    if (!leise) alert("Buchen nicht möglich: " + bookSale.fehler);
     return false;
   }
 }
@@ -341,6 +345,124 @@ $("#sales-table").addEventListener("click", async e => {
     save(); renderSales();
   }
 });
+/* ================= Etsy-Import (CSV „Bestellte Artikel“ / Order Items) ================= */
+function parseCSV(text) {
+  text = String(text).replace(/^﻿/, "");
+  const first = text.split(/\r?\n/, 1)[0];
+  const sep = (first.match(/;/g) || []).length > (first.match(/,/g) || []).length ? ";" : ",";
+  const rows = []; let row = [], field = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else q = false; }
+      else field += c;
+    } else if (c === '"') q = true;
+    else if (c === sep) { row.push(field); field = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(field); rows.push(row); row = []; field = "";
+    } else field += c;
+  }
+  if (field !== "" || row.length) { row.push(field); rows.push(row); }
+  return rows.filter(r => r.some(x => x.trim() !== ""));
+}
+// "19.90", "€19.90", "1,234.50", "19,90"
+const etsyNum = v => {
+  let s = String(v ?? "").replace(/[^\d,.\-]/g, "");
+  if (/,\d{1,2}$/.test(s)) s = s.replace(/\./g, "").replace(",", "."); else s = s.replace(/,/g, "");
+  const n = parseFloat(s); return Number.isFinite(n) ? n : 0;
+};
+// Etsy: "12/13/26" (Monat/Tag/Jahr); auch ISO und deutsch
+function etsyDate(v) {
+  const s = String(v ?? "").trim(); let m;
+  const jahr = y => y.length === 2 ? "20" + y : y, zwei = x => x.padStart(2, "0");
+  if ((m = s.match(/^(\d{4})-(\d{2})-(\d{2})/))) return `${m[1]}-${m[2]}-${m[3]}`;
+  if ((m = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})$/))) return `${jahr(m[3])}-${zwei(m[2])}-${zwei(m[1])}`;
+  if ((m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/))) return `${jahr(m[3])}-${zwei(m[1])}-${zwei(m[2])}`;
+  return "";
+}
+const ETSY_SPALTEN = {
+  datum: ["sale date", "verkaufsdatum"],
+  produkt: ["item name", "artikelname"],
+  menge: ["quantity", "menge", "anzahl"],
+  preis: ["price", "preis"],
+  versand: ["order shipping", "order delivery", "versand der bestellung"],
+  versandRabatt: ["delivery discount", "shipping discount", "versandrabatt"],
+  rabatt: ["discount amount", "rabattbetrag"],
+  bestellung: ["order id", "bestellnummer"],
+  transaktion: ["transaction id", "transaktionsnummer"],
+  waehrung: ["currency", "währung"],
+};
+// Etsy-Titel sind lang ("Türschild mit Namen | personalisiert | ..."): Produkt, dessen Name darin vorkommt
+function findProduct(titel) {
+  const t = String(titel).toLowerCase();
+  return products.filter(p => p.name && (t.includes(p.name.toLowerCase()) || p.name.toLowerCase().includes(t)))
+    .sort((a, b) => b.name.length - a.name.length)[0] || null;
+}
+function importEtsy(text) {
+  const rows = parseCSV(text);
+  if (rows.length < 2) throw new Error("Die Datei enthält keine Bestellungen.");
+  const head = rows[0].map(h => h.trim().toLowerCase());
+  const col = {};
+  for (const [k, names] of Object.entries(ETSY_SPALTEN)) col[k] = head.findIndex(h => names.includes(h));
+  if (col.produkt < 0 || col.preis < 0 || col.datum < 0) {
+    if (head.includes("order value") || head.includes("number of items"))
+      throw new Error("Das ist der Export „Bestellungen“. Bitte bei Etsy den Typ „Bestellte Artikel“ (Order Items) herunterladen, darin stehen die einzelnen Produkte.");
+    throw new Error("Das sieht nicht nach dem Etsy-Export „Bestellte Artikel“ aus (es fehlen die Spalten Sale Date, Item Name oder Price).");
+  }
+  const get = (r, k) => col[k] >= 0 ? String(r[col[k]] ?? "").trim() : "";
+  const bekannt = new Set(sales.map(s => s.etsyKey).filter(Boolean));
+  const versandGezaehlt = new Set(sales.filter(s => s.etsyOrder).map(s => s.etsyOrder));
+  const neu = []; let doppelt = 0, fremdeWaehrung = 0;
+  for (const r of rows.slice(1)) {
+    const produkt = get(r, "produkt"); if (!produkt) continue;
+    const order = get(r, "bestellung"), tx = get(r, "transaktion");
+    const key = tx ? "tx" + tx : "o" + order + "|" + produkt + "|" + get(r, "datum");
+    if (bekannt.has(key)) { doppelt++; continue; }
+    bekannt.add(key);
+    const w = get(r, "waehrung"); if (w && w.toUpperCase() !== "EUR") fremdeWaehrung++;
+    // Versand und Rabatte gelten für die ganze Bestellung: nur beim ersten Artikel der Bestellung zählen
+    let extra = 0;
+    if (order && !versandGezaehlt.has(order)) {
+      extra = etsyNum(get(r, "versand")) - etsyNum(get(r, "versandRabatt")) - etsyNum(get(r, "rabatt"));
+      versandGezaehlt.add(order);
+    }
+    const p = findProduct(produkt);
+    neu.push({
+      id: uid(), datum: etsyDate(get(r, "datum")) || today(), produkt, plattform: "Etsy",
+      menge: Math.max(1, Math.round(etsyNum(get(r, "menge")) || 1)), preis: etsyNum(get(r, "preis")),
+      kosten: p ? Math.round(calculate(p).selbst * 100) / 100 : 0, extra: Math.round(extra * 100) / 100,
+      etsyKey: key, etsyOrder: order, ohneKosten: !p,
+    });
+  }
+  return { neu, doppelt, fremdeWaehrung };
+}
+if (HOST) $("#import-buchen-wrap").hidden = false;
+$("#etsy-import-btn").addEventListener("click", () => $("#etsy-import").click());
+$("#etsy-import").addEventListener("change", async e => {
+  const file = e.target.files[0]; e.target.value = "";
+  if (!file) return;
+  const out = $("#import-result");
+  let res;
+  try { res = importEtsy(await file.text()); }
+  catch (err) { out.innerHTML = `<div class="warn">${esc(err.message)}</div>`; return; }
+  let gebucht = 0, fehler = 0;
+  if (HOST && $("#import-buchen").checked) {
+    for (const s of res.neu) { if (await bookSale(s, true)) gebucht++; else fehler++; }
+  }
+  sales.push(...res.neu); save(); renderSales();
+  const teile = [`<b>${res.neu.length}</b> ${res.neu.length === 1 ? "Verkauf" : "Verkäufe"} importiert`];
+  if (res.doppelt) teile.push(`${res.doppelt} schon vorhanden (übersprungen)`);
+  if (gebucht) teile.push(`${gebucht} in der Buchhaltung gebucht`);
+  const hinweise = [];
+  if (fehler) hinweise.push(`${fehler} nicht gebucht: ${esc(bookSale.fehler || "")} Du kannst sie in der Liste mit „buchen“ nachholen.`);
+  const ohne = res.neu.filter(s => s.ohneKosten).length;
+  if (ohne) hinweise.push(`Bei ${ohne} ${ohne === 1 ? "Verkauf" : "Verkäufen"} passt kein Produkt aus deiner Liste, deshalb fehlen die Selbstkosten. Tipp: Lege Produkte so an, dass ihr Name im Etsy-Titel vorkommt.`);
+  if (res.fremdeWaehrung) hinweise.push(`${res.fremdeWaehrung} Zeilen sind nicht in Euro. Die Beträge wurden ohne Umrechnung übernommen.`);
+  out.innerHTML = `<div class="ok">${teile.join(" · ")}.</div>` + hinweise.map(h => `<div class="warn">${h}</div>`).join("");
+  toast(`${res.neu.length} Etsy-Verkäufe importiert`);
+});
+
 $("#export-csv").addEventListener("click", () => {
   const head = ["Datum", "Produkt", "Plattform", "Menge", "Preis pro Stück", "Selbstkosten pro Stück", "Gebühren", "Umsatz", "Gewinn"];
   const q = v => `"${String(v).replace(/"/g, '""')}"`;

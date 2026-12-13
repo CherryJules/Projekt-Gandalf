@@ -9,7 +9,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="app.css?v=5">
+  <link rel="stylesheet" href="app.css?v=6">
 </head>
 <body>
   <header class="top">
@@ -80,6 +80,15 @@
         <p class="hint wide">Selbstkosten werden aus deinen Produkten übernommen, wenn der Name passt.</p>
         <div class="actions wide"><button type="submit" class="primary">Verkauf eintragen</button></div>
       </form>
+      <div class="card import-card">
+        <h2>Etsy-Bestellungen importieren</h2>
+        <p class="hint">Bei Etsy: Shop-Manager → Einstellungen → Optionen → <b>Daten herunterladen</b> → Typ „Bestellte Artikel“ (Order Items) als CSV.
+          Schon importierte Bestellungen werden übersprungen, du kannst also jeden Monat die ganze Datei neu laden.</p>
+        <label class="check" id="import-buchen-wrap" hidden><span><input type="checkbox" id="import-buchen" checked> Importierte Verkäufe in der Buchhaltung buchen</span></label>
+        <div class="actions"><button type="button" id="etsy-import-btn">CSV-Datei wählen …</button>
+          <input type="file" id="etsy-import" accept=".csv,text/csv" hidden></div>
+        <div id="import-result"></div>
+      </div>
       <div class="table-wrap">
         <table id="sales-table">
           <thead><tr><th>Datum</th><th>Produkt</th><th>Plattform</th><th class="num">Menge</th><th class="num">Umsatz</th><th class="num">Gewinn</th><th></th></tr></thead>
@@ -214,6 +223,6 @@
   </main>
 
   <div id="toast" role="status"></div>
-  <script src="app.js?v=5"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>

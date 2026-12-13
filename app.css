@@ -169,3 +169,10 @@ label.check input { width: auto; margin-right: .45rem; }
 .eingebettet .tabs button.active { background: var(--ink); color: #fff; }
 .eingebettet main { max-width: none; padding: 1rem 0 2rem; }
 .eingebettet .result { position: static; }
+
+/* ---------- Etsy-Import ---------- */
+.import-card { margin-top: 1rem; }
+.import-card h2 { margin: 0 0 .3rem; font-size: 1.05rem; }
+.import-card .actions { margin-top: .6rem; }
+#import-result .warn, #import-result .ok { margin: .8rem 0 0; }
+.ok { background: #e2f2e8; border: 1px solid #b9dcc6; border-radius: var(--radius); padding: .7rem 1rem; font-size: .9rem; }
