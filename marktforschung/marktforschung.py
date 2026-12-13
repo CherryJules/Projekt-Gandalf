@@ -219,8 +219,24 @@ def lauf_etsy(args):
 
 
 # ---------------------------------------------------------------- Thingiverse
-def bewerte_lizenz(lizenz):
+MARKEN = re.compile(
+    r"pok[eé]mon|pikachu|nintendo|mario|zelda|marvel|avengers|spider-?man|batman|dc comics|disney|"
+    r"mickey|star ?wars|mandalorian|harry potter|hogwarts|lego|minecraft|fortnite|hello kitty|"
+    r"sonic|transformers|warhammer|naruto|one piece|dragon ?ball|stranger things|game of thrones|"
+    r"ferrari|porsche|bmw|mercedes|audi|tesla|apple|nike|adidas|fc bayern|bvb|real madrid", re.I)
+
+
+def bewerte_lizenz(lizenz, name=""):
     """Gibt (Verkauf erlaubt?, Hinweis) zurück."""
+    erlaubt, hinweis = _lizenz(lizenz)
+    treffer = MARKEN.search(name or "")
+    if treffer and erlaubt in ("ja", "eingeschränkt"):
+        return "prüfen", (f"Lizenz erlaubt Verkauf, aber '{treffer.group(0)}' ist vermutlich eine geschützte Marke "
+                          f"oder Figur: nicht verkaufen.")
+    return erlaubt, hinweis
+
+
+def _lizenz(lizenz):
     l = (lizenz or "").lower()
     if not l:
         return "prüfen", "Keine Lizenz angegeben: auf der Modellseite nachsehen oder Designer fragen."
@@ -244,7 +260,9 @@ def tv_get(pfad, token, params=None):
             time.sleep(10)
             continue
         if r.status_code in (401, 403):
-            abbruch(f"Thingiverse lehnt den Token ab ({r.status_code}). Prüfe THINGIVERSE_TOKEN.")
+            antwort = " ".join(r.text[:300].split())
+            abbruch(f"Thingiverse lehnt die Anfrage ab ({r.status_code}, Server: {r.headers.get('server')}). "
+                    f"Antwort: {antwort}")
         r.raise_for_status()
         return r.json()
     abbruch("Thingiverse antwortet dauerhaft mit 'zu viele Anfragen'. Später erneut versuchen.")
@@ -278,7 +296,7 @@ def lauf_modelle(args):
                 lizenz = details.get("license")
                 t = {**t, **details}
                 time.sleep(PAUSE)
-            erlaubt, hinweis = bewerte_lizenz(lizenz)
+            erlaubt, hinweis = bewerte_lizenz(lizenz, t.get("name", ""))
             gesammelt.append([begriff, t.get("name", ""), erlaubt, lizenz or "", hinweis,
                               t.get("like_count"), t.get("collect_count"),
                               (t.get("creator") or {}).get("name", ""), t.get("public_url", "")])
