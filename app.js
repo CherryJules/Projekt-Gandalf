@@ -411,7 +411,7 @@ function renderModelle() {
       <td>${badge(x.verkauf)}</td><td title="${esc(x.hinweis)}">${esc(x.lizenz || "–")}</td>
       <td class="num">${x.likes != null ? num(x.likes) : "–"}</td><td>${esc(x.designer)}</td></tr>`);
   $("#modelle-table tbody").innerHTML = rows.join("") ||
-    `<tr><td colspan="5" class="muted" style="text-align:center;padding:1.2rem">${modelle.length ? "Keine Treffer für diesen Filter." : "Noch keine Modelle. Starte die Marktforschung auf GitHub (Modus „modelle“)."}</td></tr>`;
+    `<tr><td colspan="5" class="muted" style="text-align:center;padding:1.2rem">${modelle.length ? "Keine Treffer für diesen Filter." : "Noch keine Modelle. Am PC im Projektordner „marktforschung\\Modelle aktualisieren.cmd“ doppelklicken."}</td></tr>`;
 }
 $("#modell-suche").addEventListener("input", renderModelle);
 $("#modell-filter").addEventListener("change", renderModelle);

@@ -4,9 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       modus:
-        description: "Was soll untersucht werden?"
+        # Thingiverse (modelle) blockt GitHub-Server per Cloudflare. Modelle deshalb am PC suchen:
+        # marktforschung/Modelle aktualisieren.cmd
+        description: "Was soll untersucht werden? (Druckmodelle: am PC 'Modelle aktualisieren.cmd' starten)"
         type: choice
-        options: [etsy, modelle]
+        options: [etsy]
         default: etsy
       begriffe:
         description: "Suchbegriffe, mit Komma getrennt (für Modelle am besten englisch)"

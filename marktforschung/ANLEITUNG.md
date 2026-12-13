@@ -60,6 +60,11 @@ Die Excel-Datei landet in `marktforschung\ergebnisse\`.
 
 ---
 
+### Noch einfacher: per Doppelklick in die App
+**`Modelle aktualisieren.cmd`** in diesem Ordner doppelklicken, Suchbegriffe eingeben, fertig. Die Modelle landen automatisch in der Druckwerk-App unter „Markt“. Die Thingiverse-Suche geht nur so (vom PC aus), weil Thingiverse Anfragen von GitHub-Servern blockiert.
+
+---
+
 ## 3. Ergebnisse richtig lesen
 
 **Etsy**

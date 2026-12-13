@@ -344,6 +344,10 @@ def main():
         unter.add_argument("--json", metavar="ORDNER",
                            help="Ergebnisse zusätzlich für die Web-App in ORDNER (z. B. data) speichern")
     args = p.parse_args()
+    # Erlaubt auch "begriff1, begriff2" als ein einziges Argument
+    args.begriffe = [t.strip() for b in args.begriffe for t in b.split(",") if t.strip()]
+    if not args.begriffe:
+        abbruch("Bitte mindestens einen Suchbegriff angeben.")
     try:
         lauf_etsy(args) if args.modus == "etsy" else lauf_modelle(args)
     except requests.RequestException as fehler:

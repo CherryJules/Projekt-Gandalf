@@ -49,6 +49,11 @@ Die Zugangsdaten liegen verschlüsselt als **GitHub-Secrets** im Repository. Nie
    - `THINGIVERSE_TOKEN`
 
 ### Jedes Mal
+**Druckmodelle (Thingiverse)** laufen am PC, weil Thingiverse Anfragen von GitHub-Servern blockiert:
+im Projektordner **`marktforschung\Modelle aktualisieren.cmd`** doppelklicken, Suchbegriffe eingeben und fertig. Die Datei lädt die Ergebnisse automatisch zu GitHub hoch. Voraussetzung ist `marktforschung\schluessel.json` mit deinem Token.
+
+**Etsy** läuft auf GitHub:
+
 1. Repository → **Actions → Marktforschung → Run workflow**
 2. Modus wählen (`etsy` oder `modelle`) und die Suchbegriffe mit Komma getrennt eintragen
 3. Nach 1–3 Minuten stehen die Ergebnisse in der App unter **Markt**. Die ausführliche Excel-Datei findest du im Workflow-Lauf unter **Artifacts**.
