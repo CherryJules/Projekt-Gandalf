@@ -10,6 +10,10 @@
   --bad: #b3261e;
   --warn-bg: #fff4e0;
   --radius: 10px;
+  --field: #ffffff;
+  --th-bg: #faf8f4;
+  --shadow: none;
+  --head-font: inherit;
   font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
   color: var(--ink);
   background: var(--bg);
@@ -56,14 +60,14 @@ main { max-width: 1060px; margin: 0 auto; padding: 1.5rem 1.25rem 5rem; }
 .wide { grid-column: 1 / -1; }
 label { display: flex; flex-direction: column; gap: .3rem; font-size: .85rem; color: var(--muted); }
 input, select {
-  font: inherit; color: var(--ink); background: #fff;
+  font: inherit; color: var(--ink); background: var(--field);
   border: 1px solid var(--line); border-radius: 7px; padding: .55rem .6rem; width: 100%;
 }
 input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
 .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .25rem; }
 button, .button {
   font: inherit; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center;
-  background: #fff; color: var(--ink); border: 1px solid var(--line);
+  background: var(--field); color: var(--ink); border: 1px solid var(--line);
   padding: .55rem .95rem; border-radius: 7px;
 }
 button:hover, .button:hover { border-color: var(--ink); }
@@ -99,7 +103,7 @@ button:hover, .button:hover { border-color: var(--ink); }
 .table-wrap { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
 table { border-collapse: collapse; width: 100%; font-size: .9rem; }
 th, td { padding: .55rem .75rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
-th { font-size: .78rem; color: var(--muted); font-weight: 600; background: #faf8f4; }
+th { font-size: .78rem; color: var(--muted); font-weight: 600; background: var(--th-bg); }
 tr:last-child td { border-bottom: 0; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 td input { padding: .35rem .45rem; }
@@ -141,10 +145,11 @@ td input { padding: .35rem .45rem; }
 
 #toast {
   position: fixed; left: 50%; bottom: 1.5rem; transform: translateX(-50%) translateY(150%);
-  background: var(--ink); color: #fff; padding: .6rem 1rem; border-radius: 8px;
-  transition: transform .2s ease; pointer-events: none; z-index: 20;
+  background: var(--ink); color: var(--bg); padding: .6rem 1rem; border-radius: 8px;
+  transition: transform .2s ease, opacity .2s ease; pointer-events: none; z-index: 20;
+  opacity: 0; visibility: hidden;
 }
-#toast.show { transform: translateX(-50%) translateY(0); }
+#toast.show { transform: translateX(-50%) translateY(0); opacity: 1; visibility: visible; }
 
 /* ---------- Handy ---------- */
 @media (max-width: 760px) {
@@ -160,15 +165,49 @@ td input { padding: .35rem .45rem; }
 label.check { flex-direction: row; align-items: center; color: var(--ink); font-size: .9rem; }
 label.check input { width: auto; margin-right: .45rem; }
 
-/* ---------- Eingebettet in der Studio-Verwaltung ---------- */
-.eingebettet body { background: transparent; min-height: 0; }
-.eingebettet .top { position: static; background: transparent; color: var(--ink); padding: 0 0 .5rem; border-bottom: 1px solid var(--line); }
+/* ---------- Eingebettet in der Studio-Verwaltung ----------
+   Farben, Schriften und hell/dunkel kommen zur Laufzeit aus der Verwaltung (app.js: hostTheme). */
+.eingebettet, .eingebettet body { background: transparent; min-height: 0; }
+.eingebettet body { font-family: var(--body-font, inherit); font-size: 15px; }
+.eingebettet h1, .eingebettet h2, .eingebettet .result .big .value, .eingebettet .stat .value {
+  font-family: var(--head-font); font-weight: 600; letter-spacing: -.005em;
+}
+.eingebettet h1 { font-size: 2.1rem; margin-bottom: .35rem; }
+.eingebettet h2 { font-size: 1.35rem; }
+.eingebettet .lead, .eingebettet .muted, .eingebettet .hint { color: var(--muted); }
+.eingebettet .top { position: static; background: transparent; color: var(--ink); padding: 0 0 1rem; }
 .eingebettet .brand { display: none; }
-.eingebettet .tabs button { color: var(--muted); }
-.eingebettet .tabs button:hover { color: var(--ink); }
-.eingebettet .tabs button.active { background: var(--ink); color: #fff; }
-.eingebettet main { max-width: none; padding: 1rem 0 2rem; }
+.eingebettet .tabs { background: var(--card); border-radius: 14px; padding: 4px; box-shadow: var(--shadow); gap: 2px; }
+.eingebettet .tabs button { color: var(--muted); border-radius: 10px; padding: .45rem .9rem; font-size: .9rem; }
+.eingebettet .tabs button:hover { color: var(--ink); background: transparent; }
+.eingebettet .tabs button.active { background: var(--tab-active-bg, var(--ink)); color: var(--tab-active-ink, #fff); }
+.eingebettet main { max-width: none; padding: .5rem 0 2rem; }
+.eingebettet .card, .eingebettet .stat, .eingebettet .table-wrap, .eingebettet .item, .eingebettet .prose details {
+  border: 0; border-radius: var(--radius-big, 20px); box-shadow: var(--shadow);
+}
+.eingebettet .card { padding: 1.4rem 1.5rem; }
+.eingebettet .item:hover { box-shadow: var(--shadow), inset 0 0 0 1px var(--accent); }
+.eingebettet .split { gap: 1.25rem; }
 .eingebettet .result { position: static; }
+.eingebettet .result .big { padding-bottom: .9rem; margin-bottom: .9rem; border-bottom: 1px solid var(--line); }
+.eingebettet .result .big .value { font-size: 2.4rem; }
+.eingebettet input, .eingebettet select { border-radius: 10px; }
+.eingebettet input[type=checkbox] { accent-color: var(--accent); width: auto; }
+.eingebettet button, .eingebettet .button { border-radius: 12px; }
+.eingebettet button:hover, .eingebettet .button:hover { border-color: var(--accent); color: var(--accent-strong, var(--ink)); }
+.eingebettet .primary { background: linear-gradient(135deg, var(--accent-2, var(--accent)), var(--accent) 60%); border: 0; color: #fff; font-weight: 500; }
+.eingebettet .primary:hover { filter: brightness(1.05); color: #fff; }
+.eingebettet .icon-btn, .eingebettet .icon-btn:hover { background: transparent; border: 0; }
+.eingebettet th { text-transform: uppercase; letter-spacing: .08em; font-size: .72rem; font-weight: 500; }
+.eingebettet .warn { border: 0; color: var(--ink); }
+.eingebettet .tip { background: var(--th-bg); }
+.eingebettet .market .tags span { background: var(--th-bg); }
+.eingebettet .badge.ja { background: var(--good-bg, #e2f2e8); }
+.eingebettet .badge.pruefen { background: var(--th-bg); color: var(--muted); }
+.eingebettet .ok { background: var(--good-bg, #e2f2e8); border: 0; color: var(--ink); }
+.dunkel .warn { background: var(--warn-bg); }
+.dunkel .badge.nein { background: rgba(224,138,124,.15); }
+.dunkel .badge.eingeschraenkt { background: rgba(221,184,131,.15); color: var(--accent-strong); }
 
 /* ---------- Etsy-Import ---------- */
 .import-card { margin-top: 1rem; }

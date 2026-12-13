@@ -68,6 +68,42 @@ const HOST = (() => {
 const REMOTE_DATA = NATIVE || !!HOST;
 if (HOST) document.documentElement.classList.add("eingebettet");
 
+/* Eingebettet: Farben, Schriften und hell/dunkel der Studio-Verwaltung übernehmen (auch beim Umschalten). */
+function hostTheme() {
+  try {
+    const pw = window.parent, pd = pw.document, ps = pw.getComputedStyle(pd.documentElement);
+    const v = (n, alt = "") => ps.getPropertyValue(n).trim() || alt;
+    const dunkel = pd.documentElement.classList.contains("dunkel");
+    const kopf = pd.querySelector("h1") ? pw.getComputedStyle(pd.querySelector("h1")).fontFamily : v("--kopf");
+    const t = {
+      "--bg": v("--bg"), "--card": dunkel ? v("--flaeche", "#221C17") : "rgba(255,255,255,.86)",
+      "--ink": v("--ink"), "--muted": v("--ink-2"), "--line": v("--linie"),
+      "--field": dunkel ? v("--sand", "#2A231D") : "#ffffff", "--th-bg": dunkel ? v("--bg-2") : v("--sand", "#F4EEE5"),
+      "--accent": v("--bronze"), "--accent-2": v("--bronze-2"), "--accent-strong": v("--bronze-ink"), "--accent-ink": "#ffffff",
+      "--good": dunkel ? v("--salbei-ink") : v("--salbei"), "--good-bg": v("--salbei-hell"),
+      "--bad": v("--gefahr"), "--warn-bg": v("--bronze-hell"),
+      "--shadow": v("--schatten-2"), "--radius-big": v("--radius", "20px"),
+      "--tab-active-bg": dunkel ? v("--sand-2", "#352C24") : v("--rahmen", "#211A15"), "--tab-active-ink": dunkel ? v("--ink") : "#ffffff",
+      "--head-font": kopf, "--body-font": pw.getComputedStyle(pd.body).fontFamily,
+    };
+    for (const [k, val] of Object.entries(t)) if (val) document.documentElement.style.setProperty(k, val);
+    document.documentElement.classList.toggle("dunkel", dunkel);
+    document.documentElement.style.colorScheme = dunkel ? "dark" : "light";
+  } catch { /* Verwaltung nicht lesbar: eigenes Aussehen behalten */ }
+}
+if (HOST) {
+  // Schriften der Verwaltung (gleiche Adresse) laden, sonst fehlen sie im Rahmen
+  const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "/schriften.css?v=2"; document.head.append(l);
+  const f = document.createElement("style");
+  f.textContent = "@font-face{font-family:'Cormorant Garamond';src:url(/atelier/fonts/CormorantGaramond-Variable.ttf) format('truetype');font-weight:300 700;font-display:swap}";
+  document.head.append(f);
+  hostTheme();
+  try {
+    new window.parent.MutationObserver(hostTheme)
+      .observe(window.parent.document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-rahmen"] });
+  } catch { }
+}
+
 function toast(text) {
   const t = $("#toast");
   t.textContent = text;
